@@ -53,7 +53,18 @@ Where Baton is heading. There are no dates: each item ships when it is ready, te
   without `-ProcessId`, and the "What" column of the activity log cut. Taken into 1.5 (step 0, done): the UI tests' fixed starting culture, `SHA256SUMS.txt` with LF line endings, `.doc`, `.xls` and `.ppt` among the types "Open when done" refuses, and the project guard's false positive on a read-only `reg query` of the Run key. Left for the guard, kept strict on purpose (a false positive is better than a gap): a read with a redirection, a variable or a parenthesis next to a `New-Item`, and registry paths built from pieces of text, `Invoke-Expression` or `-EncodedCommand`, which a check on the text cannot see.
 - Also from the final review of 1.4.2 (not fixed in 1.4.2): the rule form checks numbers as decimals but reads them as integers (`2,5`, `1e3`, `Infinity` pass and are dropped); rules on domains with accents never match (the address arrives as punycode); `ui.ps1` drives the only Baton process even without `-ProcessId` (it can be the real app); `_agentStartedQueues` is not cleared when the scheduler starts or stops the queue or the end action is None; an unknown queue name falls back to the main queue without a word (a category has `NoCategory`); an imported rule whose action queue is missing stays on instead of off; `AgentText` collapses double spaces and cuts long paths (the path an agent gets may not exist); the folder of a rule wins over the category an agent chose; `docs/API.md` calls `url` complete while it has had no query or user info since 1.4.0; and the registry snapshot (before and after a trial or an install) becomes a script of the repository instead of one in a scratchpad.
 
-### 1.5 — "AI, optional and privacy-first"
+### 1.5 — "Speed and launch"
+
+- **A benchmark you can run yourself** (`tools/bench`): a local server with bandwidth, latency, instability, connection limits and no-Range
+  scenarios, compared with the browser, curl and a multi-connection command-line downloader; the method and the numbers are in
+  `docs/benchmarks.md`.
+- **Engine optimizations**, each kept only if it measurably helps: fewer and cheaper checkpoints, `Retry-After`, a fair connection budget per
+  host, the first connection reused for data, adaptive connections, coalesced writes.
+- **A lighter download** for people who already have the .NET 10 Desktop Runtime, kept up to date by the signed updater.
+- **A new README** and **translations from the community** without touching the code.
+- Not in this stage: HLS/DASH (`MediaJob`) keeps its own retry and checkpoint code, HTTP/2 and HTTP/3, a DNS cache.
+
+### 1.6 — "AI, optional and privacy-first"
 
 - **Natural-language commands**: "download all PDFs from this page into Invoices".
 - **Assisted grabber filters**: describe what you want, review the rules it proposes.
@@ -69,6 +80,9 @@ Off by default, with **your own API key**. Cookies, passwords and form data are 
 - **Statistics**: what was downloaded, when, at what speed (kept on your computer).
 - The extension on the **browser stores** (Chrome Web Store, Edge Add-ons, Firefox Add-ons).
 - More **interface languages**.
+- **HTTP/2 and HTTP/3** for downloads (they put every segment on one connection, which is what per-connection speed limits punish), and a short
+  **DNS cache** (Windows already caches).
+- HLS/DASH downloads (`MediaJob`) sharing the engine's retry, `Retry-After` and checkpoint code.
 
 ### Cross-platform 2.x
 
@@ -87,11 +101,17 @@ Dove va Baton, senza date: ogni punto esce quando è pronto, provato e firmato. 
 - **Fatto — 1.4.1**: API locale, regole automatiche e registro delle attività.
 - **Fatto — 1.4.2**: server MCP (`batonctl mcp`) perché gli agenti AI (Claude Code, Claude Desktop…) possano comandare Baton.
 - **Planned — 1.4.3**: rifiniture dopo la revisione della 1.4.2 (galleria delle finestre più ampia, testi tagliati, controllo dei testi generati, terminologia, piccole correzioni della riga di comando, errori di rete nella lingua dell'interfaccia; inoltre C2, C3, C6, C7, B11, C8, A27, A23 (conferma in interfaccia per `open` dalla riga di comando), la rinomina delle regole per i download del browser (non vale se il browser dà già il nome, ma l'anteprima la mostra), gli script `*-trial.ps1` da aggiornare con `-ProcessId`, la colonna «Che cosa» troncata nel Registro attività; passati alla 1.5 (passo 0, fatti): la lingua di partenza fissa dei test della UI, `SHA256SUMS.txt` con fine riga LF, `.doc`, `.xls`, `.ppt` tra i tipi che «Apri al termine» rifiuta e il falso positivo del guard su `reg query` in sola lettura; resta al guard, stretto di proposito (meglio un falso positivo di un varco): una lettura con redirezione, variabile o parentesi accanto a un `New-Item`, e i percorsi del registro composti da pezzi di testo, `Invoke-Expression` o `-EncodedCommand`, che un controllo sul testo non vede). Dalla revisione finale della 1.4.2, non corretti: la finestra delle regole valida i numeri come decimali ma li legge come interi (`2,5`, `1e3`, `Infinity` passano e vengono scartati); le regole su domini con accenti non scattano mai (punycode); `ui.ps1` pilota l'unico processo Baton anche senza `-ProcessId` (può essere l'app vera); `_agentStartedQueues` non si svuota se lo scheduler avvia o ferma la coda o l'azione finale è Nessuna; una coda inesistente ricade in silenzio sulla principale (per la categoria c'è `NoCategory`); una regola importata senza la coda dell'azione resta attiva invece che spenta; `AgentText` comprime gli spazi doppi e tronca i percorsi lunghi (il percorso che riceve un agente può non esistere); la cartella di una regola prevale sulla categoria scelta da un agente; `docs/API.md` dice che `url` è completo mentre dalla 1.4.0 non ha query né utente; lo snapshot del registro (prima e dopo una prova o un'installazione) diventa uno script del repository e non della scratchpad.
-- **Planned — 1.5 "AI, opzionale e rispettosa della privacy"**: comandi in linguaggio naturale, filtri del grabber
+- **Planned — 1.5 "Velocità e lancio"**: un banco di prova che chiunque può rifare (`tools/bench`, risultati in
+  `docs/benchmarks.md`), ottimizzazioni del motore tenute solo se misurate (checkpoint, `Retry-After`, budget di connessioni per host,
+  prima connessione riusata, connessioni adattive, scritture accorpate), una variante più leggera per chi ha già il runtime .NET 10
+  Desktop, un nuovo README e le traduzioni della comunità senza toccare il codice. Fuori da questa tappa: HLS/DASH (`MediaJob`, ha il
+  suo codice di retry e checkpoint), HTTP/2 e HTTP/3, una cache DNS.
+- **Planned — 1.6 "AI, opzionale e rispettosa della privacy"**: comandi in linguaggio naturale, filtri del grabber
   assistiti, nomi dei file intelligenti, spiegazione degli errori in parole semplici. Spenta all'inizio, con la tua chiave
   API; cookie e password mai inviati.
 - **Exploring**: download da più mirror e Metalink, estrazione automatica degli archivi,
-  statistiche, estensioni negli store dei browser, altre lingue; 2.x multipiattaforma (interfaccia su Avalonia, poi Linux e
+  statistiche, estensioni negli store dei browser, altre lingue, HTTP/2 e HTTP/3 per i download, cache DNS, HLS/DASH sul motore
+  comune; 2.x multipiattaforma (interfaccia su Avalonia, poi Linux e
   forse macOS).
 
 È una direzione, non una promessa: idee e voti sono benvenuti nelle Discussions (link qui sotto).

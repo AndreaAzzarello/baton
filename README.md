@@ -175,7 +175,8 @@ To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Roadmap
 
 - **Now (1.4.2)**: MCP server for AI agents (`batonctl mcp`), after 1.4.1 (local API, automatic rules, activity log) and 1.4.0 (command line, duplicates, clipboard monitor, IDM-style save folders). No Authenticode signature: SignPath Foundation declined the application. Winget: not available yet.
-- **Then, 1.5 "AI, optional and privacy-first"**: natural-language commands and smarter grabber filters, off by default, your own API key.
+- **Next, 1.5 "Speed and launch"**: a benchmark you can run yourself, measured engine optimizations, a lighter download for people who already have the .NET 10 Desktop Runtime, community translations.
+- **Then, 1.6 "AI, optional and privacy-first"**: natural-language commands and smarter grabber filters, off by default, your own API key.
 - **Exploring**: Metalink, archive extraction, browser stores, more languages, a cross-platform 2.x.
 
 Details in [ROADMAP.md](ROADMAP.md); ideas and votes in [Discussions](https://github.com/AndreaAzzarello/baton/discussions/categories/ideas).
