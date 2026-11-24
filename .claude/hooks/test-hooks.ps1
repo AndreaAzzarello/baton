@@ -52,6 +52,53 @@ $guardCases += @(
   @{ Expect = 2; Command = 'rm -rf ~/Desktop/other' },
   @{ Expect = 2; Command = 'del %USERPROFILE%\Desktop\x.txt' }
 )
+# Run key and native hosts. A statement that only reads them (reg query, Get-ItemProperty) is not a change, even next to a New-Item
+# (a snapshot file); every way to write through another spelling stays blocked, and so does anything the guard cannot be sure about.
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runReg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+$host64 = 'HKCU\Software\Google\Chrome\NativeMessagingHosts\com.andreaazzarello.baton'
+$guardCases += @(
+  # false positives of the old guard: a read plus an unrelated New-Item in the same command
+  @{ Expect = 0; Command = 'New-Item -ItemType Directory -Force $env:TEMP\dm-trials\snap; reg query "' + $runReg + '"' },
+  @{ Expect = 0; Command = 'reg query "' + $runReg + '" /v Baton' + "`n" + 'New-Item -ItemType File $env:TEMP\a.txt' },
+  @{ Expect = 0; Command = 'New-Item -ItemType File $env:TEMP\a.txt && reg query ' + $host64 },
+  @{ Expect = 0; Command = 'Get-ItemProperty "' + $run + '"; Set-Item Env:X 1' },
+  @{ Expect = 0; Command = 'reg.exe query "' + $runReg + '" || New-Item -ItemType Directory $env:TEMP\x' },
+  # writes through every spelling stay blocked
+  @{ Expect = 2; Command = 'sp "' + $run + '" -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'ni -Path "' + $run + '" -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'si "' + $run + '" -Value x' },
+  @{ Expect = 2; Command = 'rp "' + $run + '" -Name Baton' },
+  @{ Expect = 2; Command = 'rm "' + $run + '"' },
+  @{ Expect = 2; Command = 'New-ItemProperty -Path "' + $run + '" -Name Baton -Value x' },
+  # a read plus a write of the same key
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '"; reg add "' + $runReg + '" /v Baton /d x' },
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '"' + "`n" + 'reg add "' + $runReg + '" /v Baton /d x' },
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '" && reg delete "' + $runReg + '" /v Baton /f' },
+  @{ Expect = 2; Command = 'reg query ' + $host64 + ' & reg add ' + $host64 + ' /ve /d x /f' },
+  # location in the key, then a write on "."
+  @{ Expect = 2; Command = 'Set-Location ' + $run + '; New-ItemProperty -Path . -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'cd ' + $run + '; sp . Baton x' },
+  @{ Expect = 2; Command = 'sl HKCU:\Software\Microsoft\Windows\CurrentVersion; New-ItemProperty -Path Run -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'pushd Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion; ni Run\x' },
+  # the output of the read feeds the writer
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" | Set-ItemProperty -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" | sp -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" -OutVariable k; Set-ItemProperty -Path $k.PSPath -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" -ov k; sp $k.PSPath Baton x' },
+  # a backtick that continues the line
+  @{ Expect = 2; Command = 'Set-ItemProperty `' + "`n" + '-Path "' + $run + '" -Name Baton -Value x' },
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" `' + "`n" + '| Set-ItemProperty -Name Baton -Value x' },
+  # a script block after the read: the write inside it does not name the key, so only the whole statement can be checked
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" -Name Baton { Set-ItemProperty -Name Baton -Value x }' },
+  @{ Expect = 2; Command = 'Get-ItemProperty "' + $run + '" -Name Baton {' + "`n" + 'ni -Name Baton -Value x' + "`n" + '}' },
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '" { Set-ItemProperty -Name Baton -Value x }' },
+  # not a plain read: redirection, variable, parenthesis or sub-command keep the old, strict check (a known false positive)
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '" > $env:TEMP\run.txt; New-Item -ItemType File $env:TEMP\b.txt' },
+  @{ Expect = 2; Command = 'Get-ItemProperty ("' + $run + '"); New-Item -ItemType File $env:TEMP\b.txt' },
+  @{ Expect = 2; Command = '$k = Get-ItemProperty "' + $run + '"; New-Item -ItemType File $env:TEMP\b.txt' },
+  @{ Expect = 2; Command = 'reg query "' + $runReg + '" $(reg add "' + $runReg + '" /v Baton /d x)' }
+)
 # Spellings relative to the home folder only make sense when the project sits under it.
 if ($env:USERPROFILE -and $root.StartsWith($env:USERPROFILE.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
   $rel = $root.Substring($env:USERPROFILE.TrimEnd('\').Length + 1)
