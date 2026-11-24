@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The benchmark's local server (tools/bench/README.md). It is part of the solution so that it builds with zero warnings, but no
+       release workflow or package script publishes it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- the source-generated P/Invoke of winmm.dll needs it -->
+
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>Baton.Bench</RootNamespace>
+  </PropertyGroup>
+
+</Project>

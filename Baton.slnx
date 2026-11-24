@@ -9,4 +9,7 @@
     <Project Path="tests/Baton.Tests/Baton.Tests.csproj" />
     <Project Path="tests/Baton.UiTests/Baton.UiTests.csproj" />
   </Folder>
+  <Folder Name="/tools/bench/">
+    <Project Path="tools/bench/BenchServer/BenchServer.csproj" />
+  </Folder>
 </Solution>

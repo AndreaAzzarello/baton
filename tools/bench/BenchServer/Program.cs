@@ -1,0 +1,490 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Baton.Bench;
+
+/// <summary>
+/// The benchmark's local server. One process serves every scenario: the scenario is in the query of the address, so a runner picks it per
+/// download. Listens on 127.0.0.1 only, HTTP/1.1 only (the comparison is about connections, not protocols).
+///   GET /f/{name}?size=BYTES[&amp;seed=N&amp;conn=BPS&amp;total=BPS&amp;rtt=MS&amp;ranges=0|1&amp;maxconn=N&amp;retry=S&amp;cutmean=BYTES&amp;p503=0..1
+///                   &amp;stallp=0..1&amp;stallms=MS&amp;redirect=N&amp;auth=user:pass&amp;group=NAME]
+///   GET /sha?size=BYTES[&amp;seed=N]   SHA-256 of the stream, cached      GET /log?group=NAME   one record per request (JSON)
+///   GET /reset?group=NAME        clears the log and the counters         GET /ping
+/// The content is a counter-based pseudo-random stream: any range of it is computed on demand, so a 1 GB file costs no memory or disk.
+/// </summary>
+public static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (OperatingSystem.IsWindows())
+            WinTimer.Begin(1);   // Task.Delay at 1 ms instead of 15.6 ms: pacing stays accurate
+        var https = args.Contains("--https");
+        var selfTest = args.Contains("--selftest");
+        var port = 0;
+        var i = Array.IndexOf(args, "--port");
+        if (i >= 0 && i + 1 < args.Length)
+            port = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        X509Certificate2? certificate = https || selfTest ? NewCertificate() : null;
+        builder.WebHost.ConfigureKestrel(o =>
+        {
+            o.AddServerHeader = false;
+            o.Listen(IPAddress.Loopback, port, l => l.Protocols = HttpProtocols.Http1);
+            if (certificate is not null)
+                o.Listen(IPAddress.Loopback, 0, l => { l.Protocols = HttpProtocols.Http1; l.UseHttps(certificate); });
+        });
+        var app = builder.Build();
+        var bench = new Bench();
+        app.MapMethods("/f/{name}", ["GET", "HEAD"], bench.ServeAsync);
+        app.MapGet("/sha", bench.Sha);
+        app.MapGet("/log", bench.Log);
+        app.MapGet("/reset", bench.Reset);
+        app.MapGet("/ping", () => "pong");
+        await app.StartAsync();
+        var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.ToList();
+        var http = addresses.First(a => a.StartsWith("http://", StringComparison.Ordinal));
+        var tls = addresses.FirstOrDefault(a => a.StartsWith("https://", StringComparison.Ordinal));
+
+        if (selfTest)
+        {
+            var failures = await SelfTest.RunAsync(http);
+            await app.StopAsync();
+            return failures;
+        }
+
+        // One line a runner can read: where the server is.
+        Console.WriteLine(JsonSerializer.Serialize(new { http, https = tls }));
+        Console.Error.WriteLine("BenchServer ready; close standard input or press Ctrl+C to stop.");
+        var stop = new TaskCompletionSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.TrySetResult(); };
+        _ = Task.Run(() => { while (Console.In.ReadLine() is not null) { } stop.TrySetResult(); });
+        await stop.Task;
+        await app.StopAsync();
+        return 0;
+    }
+
+    private static X509Certificate2 NewCertificate()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=baton-bench", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        names.AddDnsName("localhost");
+        request.CertificateExtensions.Add(names.Build());
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
+    }
+}
+
+/// <summary>Raises the timer resolution of this process (winmm), so that Task.Delay waits about as long as it was asked to.</summary>
+internal static partial class WinTimer
+{
+    [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+    private static partial uint TimeBeginPeriod(uint milliseconds);
+
+    public static void Begin(uint milliseconds) => _ = TimeBeginPeriod(milliseconds);
+}
+
+/// <summary>One request, as the server saw it. Times are in milliseconds since the server started.</summary>
+public sealed class Record
+{
+    public int N { get; set; }
+    public string Group { get; set; } = "";
+    public string Connection { get; set; } = "";
+    public int Status { get; set; }
+    public long? From { get; set; }
+    public long? To { get; set; }
+    public double StartMs { get; set; }
+    public double FirstByteMs { get; set; } = -1;
+    public double EndMs { get; set; } = -1;
+    public long Sent { get; set; }
+    public bool Cut { get; set; }
+}
+
+/// <summary>Counters shared by the requests of one group (one scenario run): a total rate, a concurrency cap, the log.</summary>
+internal sealed class Group(string name)
+{
+    public string Name { get; } = name;
+    public ConcurrentQueue<Record> Log { get; } = new();
+    public int InFlight;
+    public int Requests;
+    private readonly Lock _lock = new();
+    private double _next = -1;
+
+    /// <summary>Seconds to wait before sending <paramref name="bytes"/> so that the group's total stays at <paramref name="rate"/>.</summary>
+    public double Reserve(int bytes, double rate)
+    {
+        lock (_lock)
+        {
+            var now = Pacing.Now();
+            if (_next < 0)
+                _next = now;
+            var start = Math.Max(_next, now - Pacing.MaxBurst);
+            _next = start + bytes / rate;
+            return Math.Max(0, start - now);
+        }
+    }
+
+    public void Clear()
+    {
+        Log.Clear();
+        Requests = 0;
+        lock (_lock)
+            _next = -1;
+    }
+}
+
+internal static class Pacing
+{
+    /// <summary>Credit for the time a wait overshot (a timer never wakes up exactly on time), so that the average rate holds.</summary>
+    public const double MaxBurst = 0.05;
+    private static readonly long Start = Stopwatch.GetTimestamp();
+
+    public static double Now() => Stopwatch.GetElapsedTime(Start).TotalSeconds;
+}
+
+/// <summary>A pacing clock for one connection.</summary>
+internal sealed class ConnectionClock(double rate)
+{
+    private double _next = Pacing.Now();
+
+    public double Reserve(int bytes)
+    {
+        var now = Pacing.Now();
+        var start = Math.Max(_next, now - Pacing.MaxBurst);
+        _next = start + bytes / rate;
+        return Math.Max(0, start - now);
+    }
+}
+
+internal sealed class Bench
+{
+    private readonly ConcurrentDictionary<string, Group> _groups = new();
+    private readonly ConcurrentDictionary<(long Size, ulong Seed), string> _hashes = new();
+
+    private Group GroupOf(string? name) => _groups.GetOrAdd(string.IsNullOrEmpty(name) ? "default" : name, n => new Group(n));
+
+    private static long Long(IQueryCollection q, string key, long fallback = 0) =>
+        long.TryParse(q[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+    private static double Double(IQueryCollection q, string key, double fallback = 0) =>
+        double.TryParse(q[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+    public async Task ServeAsync(HttpContext ctx, string name)
+    {
+        var q = ctx.Request.Query;
+        var size = Long(q, "size");
+        if (size <= 0)
+        {
+            ctx.Response.StatusCode = 400;
+            return;
+        }
+        var seed = (ulong)Long(q, "seed", 42);
+        var group = GroupOf(q["group"]);
+        var record = new Record
+        {
+            N = Interlocked.Increment(ref group.Requests),
+            Group = group.Name,
+            Connection = ctx.Connection.Id,
+            StartMs = Pacing.Now() * 1000,
+        };
+        group.Log.Enqueue(record);
+        var inFlight = Interlocked.Increment(ref group.InFlight);
+        try
+        {
+            await ServeCoreAsync(ctx, q, size, seed, group, record, inFlight);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref group.InFlight);
+            record.EndMs = Pacing.Now() * 1000;
+        }
+    }
+
+    private static async Task ServeCoreAsync(HttpContext ctx, IQueryCollection q, long size, ulong seed, Group group, Record record, int inFlight)
+    {
+        var random = new Random(unchecked((int)seed * 7919 + record.N));
+
+        var maxConn = (int)Long(q, "maxconn");
+        if (maxConn > 0 && inFlight > maxConn)
+        {
+            ctx.Response.StatusCode = 429;
+            ctx.Response.Headers.RetryAfter = Long(q, "retry", 1).ToString(CultureInfo.InvariantCulture);
+            record.Status = 429;
+            return;
+        }
+        if (random.NextDouble() < Double(q, "p503"))
+        {
+            ctx.Response.StatusCode = 503;
+            record.Status = 503;
+            return;
+        }
+        if (q["auth"].ToString() is { Length: > 0 } login)
+        {
+            var expected = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(login));
+            if (ctx.Request.Headers.Authorization.ToString() != expected)
+            {
+                ctx.Response.StatusCode = 401;
+                ctx.Response.Headers.WWWAuthenticate = "Basic realm=\"bench\"";
+                record.Status = 401;
+                return;
+            }
+        }
+        if (Long(q, "redirect") is > 0 and var hops)
+        {
+            var rest = string.Join('&', q.Where(p => p.Key != "redirect").Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value.ToString())}")
+                .Append($"redirect={hops - 1}"));
+            ctx.Response.StatusCode = 302;
+            ctx.Response.Headers.Location = $"{ctx.Request.Path}?{rest}";
+            record.Status = 302;
+            return;
+        }
+
+        var rtt = Long(q, "rtt");
+        if (rtt > 0)
+            await Task.Delay(TimeSpan.FromMilliseconds(rtt), ctx.RequestAborted);
+
+        var etag = $"\"b{seed:x}-{size:x}\"";
+        var from = 0L;
+        var to = size - 1;
+        var supportsRanges = Long(q, "ranges", 1) != 0;
+        if (supportsRanges)
+            ctx.Response.Headers.AcceptRanges = "bytes";
+        ctx.Response.Headers.ETag = etag;
+        if (supportsRanges && RangeHeaderValue.TryParse(ctx.Request.Headers.Range.ToString(), out var range) && range.Ranges.Count == 1 &&
+            (ctx.Request.Headers.IfRange.Count == 0 || ctx.Request.Headers.IfRange.ToString() == etag))
+        {
+            var item = range.Ranges.First();
+            if (item.From is { } f)
+            {
+                from = f;
+                to = Math.Min(item.To ?? size - 1, size - 1);
+            }
+            else if (item.To is { } suffix)
+            {
+                from = Math.Max(0, size - suffix);
+            }
+            if (from >= size || from > to)
+            {
+                ctx.Response.StatusCode = 416;
+                ctx.Response.Headers.ContentRange = $"bytes */{size}";
+                record.Status = 416;
+                return;
+            }
+            record.From = from;
+            record.To = to;
+            ctx.Response.StatusCode = 206;
+            ctx.Response.Headers.ContentRange = $"bytes {from}-{to}/{size}";
+        }
+        var length = to - from + 1;
+        record.Status = ctx.Response.StatusCode;
+        ctx.Response.ContentLength = length;
+        ctx.Response.ContentType = "application/octet-stream";
+        ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{ctx.Request.RouteValues["name"]}\"";
+        if (HttpMethods.IsHead(ctx.Request.Method))
+            return;
+        ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+
+        var connRate = Double(q, "conn");
+        var totalRate = Double(q, "total");
+        var clock = connRate > 0 ? new ConnectionClock(connRate) : null;
+        var cutMean = Long(q, "cutmean");
+        var cutAt = cutMean > 0 ? (long)(cutMean * (0.5 + random.NextDouble())) : -1;
+        var stallP = Double(q, "stallp");
+        var stallMs = Long(q, "stallms");
+        var chunk = connRate > 0 || totalRate > 0 ? 16 * 1024 : 64 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(chunk);
+        try
+        {
+            long sent = 0;
+            while (sent < length)
+            {
+                var n = (int)Math.Min(chunk, length - sent);
+                var wait = Math.Max(clock?.Reserve(n) ?? 0, totalRate > 0 ? group.Reserve(n, totalRate) : 0);
+                if (wait > 0.0005)
+                    await Task.Delay(TimeSpan.FromSeconds(wait), ctx.RequestAborted);
+                if (stallP > 0 && stallMs > 0 && random.NextDouble() < stallP / Math.Max(1, length / chunk))
+                    await Task.Delay((int)stallMs, ctx.RequestAborted);
+                Content.Fill(buffer.AsSpan(0, n), from + sent, seed);
+                await ctx.Response.Body.WriteAsync(buffer.AsMemory(0, n), ctx.RequestAborted);
+                if (record.FirstByteMs < 0)
+                    record.FirstByteMs = Pacing.Now() * 1000;
+                sent += n;
+                record.Sent = sent;
+                if (cutAt >= 0 && sent >= cutAt && sent < length)
+                {
+                    record.Cut = true;
+                    ctx.Abort();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the client went away: the record keeps what was sent
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    public IResult Sha(HttpContext ctx)
+    {
+        var size = Long(ctx.Request.Query, "size");
+        var seed = (ulong)Long(ctx.Request.Query, "seed", 42);
+        if (size <= 0)
+            return Results.BadRequest();
+        return Results.Text(_hashes.GetOrAdd((size, seed), key =>
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[1 << 20];
+            for (long offset = 0; offset < key.Size; offset += buffer.Length)
+            {
+                var n = (int)Math.Min(buffer.Length, key.Size - offset);
+                Content.Fill(buffer.AsSpan(0, n), offset, key.Seed);
+                hash.AppendData(buffer, 0, n);
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }));
+    }
+
+    public IResult Log(HttpContext ctx) => Results.Json(GroupOf(ctx.Request.Query["group"]).Log.ToArray());
+
+    public IResult Reset(HttpContext ctx)
+    {
+        GroupOf(ctx.Request.Query["group"]).Clear();
+        return Results.Ok();
+    }
+}
+
+/// <summary>The served bytes: a counter-based generator (splitmix64 over 8-byte blocks), so any offset costs the same.</summary>
+internal static class Content
+{
+    private static ulong Mix(ulong x)
+    {
+        x += 0x9E3779B97F4A7C15UL;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
+        return x ^ (x >> 31);
+    }
+
+    public static void Fill(Span<byte> destination, long offset, ulong seed)
+    {
+        Span<byte> block = stackalloc byte[8];
+        var done = 0;
+        while (done < destination.Length)
+        {
+            var position = offset + done;
+            var index = (ulong)(position >> 3);
+            var within = (int)(position & 7);
+            if (within == 0 && destination.Length - done >= 8)
+            {
+                // aligned: whole blocks straight into the destination
+                var whole = (destination.Length - done) >> 3;
+                var target = MemoryMarshal.Cast<byte, ulong>(destination.Slice(done, whole * 8));
+                for (var b = 0; b < whole; b++)
+                    target[b] = Mix(seed ^ (index + (ulong)b) * 0xD6E8FEB86659FD93UL);
+                done += whole * 8;
+                continue;
+            }
+            BitConverter.TryWriteBytes(block, Mix(seed ^ index * 0xD6E8FEB86659FD93UL));
+            var take = Math.Min(8 - within, destination.Length - done);
+            block.Slice(within, take).CopyTo(destination.Slice(done, take));
+            done += take;
+        }
+    }
+}
+
+/// <summary>--selftest: the pacing holds within 2 % and ranges and the hash agree, checked against the server itself.</summary>
+internal static class SelfTest
+{
+    public static async Task<int> RunAsync(string baseUrl)
+    {
+        var failures = 0;
+        using var client = new HttpClient(new SocketsHttpHandler { MaxConnectionsPerServer = 64 }) { Timeout = Timeout.InfiniteTimeSpan };
+
+        async Task<(long Bytes, double Seconds)> DownloadAsync(string path, string? range = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + path);
+            if (range is not null)
+                request.Headers.TryAddWithoutValidation("Range", range);
+            var watch = Stopwatch.StartNew();
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            await using var body = await response.Content.ReadAsStreamAsync();
+            var buffer = new byte[64 * 1024];
+            long total = 0;
+            int read;
+            while ((read = await body.ReadAsync(buffer)) > 0)
+                total += read;
+            return (total, watch.Elapsed.TotalSeconds);
+        }
+
+        void Check(string what, bool ok, string detail)
+        {
+            if (!ok)
+                failures++;
+            Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}: {detail}");
+        }
+
+        // Per-connection rate: 2 MB/s for 4 s, and 20 MB/s for 2 s.
+        foreach (var (rate, seconds) in new[] { (2_000_000L, 4), (20_000_000L, 2) })
+        {
+            var (bytes, elapsed) = await DownloadAsync($"/f/a.bin?size={rate * seconds}&conn={rate}&group=rate{rate}");
+            var delivered = bytes / elapsed;
+            Check($"per-connection {rate / 1e6:0} MB/s", Math.Abs(delivered / rate - 1) <= 0.02, $"{delivered / 1e6:0.000} MB/s ({(delivered / rate - 1) * 100:+0.00;-0.00} %)");
+        }
+
+        // Total rate shared by 4 connections: 8 MB/s for 3 s.
+        const long total = 8_000_000;
+        var watch = Stopwatch.StartNew();
+        var all = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => DownloadAsync($"/f/a.bin?size={total * 3 / 4}&total={total}&group=shared")));
+        var sharedRate = all.Sum(a => a.Bytes) / watch.Elapsed.TotalSeconds;
+        Check("total 8 MB/s over 4 connections", Math.Abs(sharedRate / total - 1) <= 0.02, $"{sharedRate / 1e6:0.000} MB/s ({(sharedRate / total - 1) * 100:+0.00;-0.00} %)");
+
+        // The same bytes whatever the way they are asked for: the hash of the whole equals the hash of two halves served as ranges.
+        var sha = await client.GetStringAsync($"{baseUrl}/sha?size=3000000&seed=7");
+        using var whole = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var range in new[] { "bytes=0-1499999", "bytes=1500000-2999999" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/f/h.bin?size=3000000&seed=7");
+            request.Headers.TryAddWithoutValidation("Range", range);
+            using var response = await client.SendAsync(request);
+            Check($"range {range}", response.StatusCode == HttpStatusCode.PartialContent, response.StatusCode.ToString());
+            whole.AppendData(await response.Content.ReadAsByteArrayAsync());
+        }
+        Check("hash of the ranges equals /sha", Convert.ToHexStringLower(whole.GetHashAndReset()) == sha, sha[..16] + "…");
+
+        // Limits: no Range support, a cap on connections, the log.
+        using (var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/f/n.bin?size=1000&ranges=0"))
+        {
+            request.Headers.TryAddWithoutValidation("Range", "bytes=0-9");
+            using var response = await client.SendAsync(request);
+            Check("no ranges: 200 with the whole body", response.StatusCode == HttpStatusCode.OK && response.Content.Headers.ContentLength == 1000, response.StatusCode.ToString());
+        }
+        var capped = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => client.GetAsync($"{baseUrl}/f/c.bin?size=2000000&conn=1000000&maxconn=4&group=cap")));
+        Check("max 4 connections: the others get 429 with Retry-After", capped.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests) == 2 &&
+            capped.Where(r => r.StatusCode == HttpStatusCode.TooManyRequests).All(r => r.Headers.RetryAfter is not null), string.Join(',', capped.Select(r => (int)r.StatusCode)));
+        var log = await client.GetFromJsonAsync<Record[]>($"{baseUrl}/log?group=cap");
+        Check("log has one record per request", log?.Length == 6, $"{log?.Length}");
+        return failures;
+    }
+}
