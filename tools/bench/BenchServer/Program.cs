@@ -113,6 +113,8 @@ public sealed class Record
     public long? From { get; set; }
     public long? To { get; set; }
     public double StartMs { get; set; }
+    /// <summary>Wall-clock start of the request: a client that finishes later than the network (the disk tail) can be timed against the same clock.</summary>
+    public DateTime StartUtc { get; set; }
     public double FirstByteMs { get; set; } = -1;
     public double EndMs { get; set; } = -1;
     public long Sent { get; set; }
@@ -205,6 +207,7 @@ internal sealed class Bench
             Group = group.Name,
             Connection = ctx.Connection.Id,
             StartMs = Pacing.Now() * 1000,
+            StartUtc = DateTime.UtcNow,
         };
         group.Log.Enqueue(record);
         var inFlight = Interlocked.Increment(ref group.InFlight);

@@ -121,6 +121,7 @@ $env_ = [ordered]@{
   PowerPlan = ((powercfg /getactivescheme) -join ' ')
   Dotnet = (& "C:\Program Files\dotnet\dotnet.exe" --version)
   Commit = (git -C $root rev-parse HEAD)
+  BenchServerSha256 = (Hash-Of $serverExe)
   TreeDirty = [bool]@(git -C $root status --porcelain --untracked-files=no).Count   # true: the numbers do not come from the commit alone
   DirtyFiles = @(git -C $root status --porcelain --untracked-files=no | ForEach-Object { $_.Substring(3) })
   Settings = @{ Scenarios = $Scenarios; Clients = $Clients; Rounds = $Rounds; SizeMB = $SizeMB; Connections = $Connections; Noise = [bool]$Noise }
@@ -206,9 +207,16 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
     $row.connections = @($log | Select-Object -ExpandProperty connection -Unique).Count
     $row.requests = $log.Count
     if ($client -like 'baton-*' -and $log.Count) {
-      # the time of the end-to-end client is the server's: first request to last byte, not the polling of batonctl
-      $span = ($log | Measure-Object -Property endMs -Maximum).Maximum - ($log | Measure-Object -Property startMs -Minimum).Minimum
-      if ($span -gt 0 -and $row.hashOk) { $row.seconds = $span / 1000; $row.mbps = $bytes * $count / $row.seconds / 1e6 }
+      # End-to-end timing on the server's clock: from the first request to the last write of the files (the client's disk tail included,
+      # which matters when the network is fast), not from the polling of batonctl. Time to first byte is the first byte of DATA, not of
+      # the one-byte probe that comes first.
+      $t0 = @($log | ForEach-Object { ([datetime]$_.startUtc).ToUniversalTime() } | Sort-Object)[0]
+      $end = (@(Get-ChildItem $files -File | ForEach-Object { $_.LastWriteTimeUtc } | Sort-Object -Descending))[0]
+      $span = ($end - $t0).TotalSeconds
+      if ($span -gt 0 -and $row.hashOk) { $row.seconds = $span; $row.mbps = $bytes * $count / $span / 1e6 }
+      $firstStart = ($log | Measure-Object -Property startMs -Minimum).Minimum
+      $data = @($log | Where-Object { $_.sent -gt 1000 -and $_.firstByteMs -ge 0 } | Sort-Object firstByteMs | Select-Object -First 1)
+      if ($data) { $row.ttfbMs = $data[0].firstByteMs - $firstStart }
     }
     if ($client -like 'browser-*' -and $log.Count -eq 0) { throw 'the server saw no request from the browser: something else downloaded the file' }
     $row.extraMB = [math]::Round((($log | Measure-Object -Property sent -Sum).Sum - $bytes * $count) / 1MB, 2)
