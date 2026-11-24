@@ -2,6 +2,10 @@
 
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-11-24
+- 1.5 "Speed and launch" started: a single release 1.5.0 (the "AI" stage of the roadmap moves to 1.6). Step 0 takes four fixes from 1.4.3, one commit each, a test shown red then green.
+- 0a: `Baton.UiTests` starts in Italian whatever the machine is, as `Baton.Tests` does (`TestIsolation.ItalianTexts` calls `Localizer.SetCulture`, so no window is loaded); `StartingCultureTests` was red (default culture and `Strings.Culture` empty at the start) and is green.
+
 ## 2026-11-17
 - 1.4.2 in progress (MCP server). Protocol 5 (`probe`, `capabilities`, the list in pages, MCP budget of 120 requests a minute); a connection that closes after a message was sent is no longer sent again; Baton is started without inheriting the output of `batonctl`; every refusal of the pipe carries a stable `ReplyCode` (`ChannelReply.Code`) and the API status and the activity log's reasons follow the code, not the words of the error (API 1.4.1 and `--json` unchanged, test on the fields: `LocalApiTests.Compatibility_ErrorsAndFields_AreThoseOf141`).
 - `batonctl mcp` (`src/Baton.Cli/Mcp`): official SDK core package (2.3.1) with low-level handlers and hand-written schemas, 11 tools filtered by the level the app reports, explicit ids only (no "all"), at most 50 items per call, 2 calls in flight, timeouts, a 60-second budget for `add_downloads`, log on standard error, clean stop when standard input closes; the trimmed `batonctl.exe` is 15.5 MB with no trim warnings. `AgentText` (`src/Baton.Protocol`) removes control, bidirectional, zero-width, tag and variant-selector characters and cuts without splitting a surrogate pair. MCP calls, refused ones too, go to the activity log (`mcp.*`).
