@@ -132,6 +132,44 @@ public sealed class PackagesTests : IDisposable
     }
 
     [Fact]
+    public async Task Sha256Sums_AreWrittenWithLf_SoSha256sumCheckReadsThemOnLinuxMacOsAndGitBash()
+    {
+        // Written by Set-Content, the file had CRLF line endings and "sha256sum -c" answered "No such file" for every name (1.4.1, 1.4.2).
+        Directory.CreateDirectory(_dir);
+        File.WriteAllBytes(Path.Combine(_dir, "b.bin"), "bb"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(_dir, "A.bin"), "a"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(_dir, "c-1.zip"), "ccc"u8.ToArray());
+        var info = new ProcessStartInfo("powershell.exe")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            Environment = { ["PSModulePath"] = null },
+            CreateNoWindow = true,
+        };
+        foreach (var arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(Root(), "tools", "write-sums.ps1"), "-Dir", _dir })
+            info.ArgumentList.Add(arg);
+        using var process = Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = await process.StandardError.ReadToEndAsync();
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
+            await process.WaitForExitAsync(timeout.Token);
+        Assert.True(process.ExitCode == 0, await output + errors);
+
+        var bytes = File.ReadAllBytes(Path.Combine(_dir, "SHA256SUMS.txt"));
+        Assert.DoesNotContain((byte)'\r', bytes);
+        Assert.Equal((byte)'\n', bytes[^1]);
+        Assert.False(bytes.AsSpan().StartsWith((byte[])[0xEF, 0xBB, 0xBF]));          // no byte-order mark
+        Assert.Equal(
+            [
+                Convert.ToHexStringLower(SHA256.HashData("a"u8)) + "  A.bin",
+                Convert.ToHexStringLower(SHA256.HashData("bb"u8)) + "  b.bin",
+                Convert.ToHexStringLower(SHA256.HashData("ccc"u8)) + "  c-1.zip",
+            ],
+            System.Text.Encoding.ASCII.GetString(bytes).TrimEnd('\n').Split('\n'));   // "hash", two spaces, name; the sums file lists itself nowhere
+    }
+
+    [Fact]
     public void ScriptsWithAccentedText_HaveABom_SoWindowsPowerShellReadsThemAsUtf8()
     {
         // Without it PowerShell 5.1 reads them in the ANSI code page: "più" became "piÃ¹" in the winget manifests of 1.3.1.
