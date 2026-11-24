@@ -1,0 +1,14 @@
+{
+  "_note": "Executable names of download managers that hook into browsers, even headless ones with a throw-away profile. The benchmark refuses to measure a browser while any of them runs. Compared without the extension, case-insensitive.",
+  "processes": [
+    { "exe": "idman.exe", "product": "Internet Download Manager" },
+    { "exe": "iemonitor.exe", "product": "Internet Download Manager" },
+    { "exe": "fdm.exe", "product": "Free Download Manager" },
+    { "exe": "jdownloader2.exe", "product": "JDownloader" },
+    { "exe": "jdownloader.exe", "product": "JDownloader" },
+    { "exe": "idaan.exe", "product": "Internet Download Accelerator" },
+    { "exe": "xdman.exe", "product": "Xtreme Download Manager" },
+    { "exe": "xdm-app.exe", "product": "Xtreme Download Manager" },
+    { "exe": "uget.exe", "product": "uGet" }
+  ]
+}

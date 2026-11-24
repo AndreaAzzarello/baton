@@ -85,6 +85,17 @@ function Median([double[]]$values) {
   if ($n % 2 -eq 1) { $s[($n - 1) / 2] } else { ($s[$n / 2 - 1] + $s[$n / 2]) / 2 }
 }
 
+# Download managers hook into the browsers (even headless, even with a throw-away profile) and take the download over: the numbers would be theirs.
+function Get-DownloadManagers {
+  $known = (Get-Content (Join-Path $PSScriptRoot 'download-managers.json') -Raw | ConvertFrom-Json).processes
+  $running = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName.ToLowerInvariant() + '.exe' })
+  @($known | Where-Object { $running -contains $_.exe } | ForEach-Object { "$($_.exe) ($($_.product))" })
+}
+$downloadManagers = @(Get-DownloadManagers)
+if (($Clients | Where-Object { $_ -like 'browser-*' }) -and $downloadManagers.Count) {
+  throw "Refusing to measure a browser: download manager(s) running: $($downloadManagers -join ', '). They take the browser's downloads over; close them and run again."
+}
+
 # --- the server ------------------------------------------------------------------------------------------------------
 if (-not (Test-Path $serverExe)) { throw "BenchServer is not built: dotnet build tools\bench\BenchServer -c Release" }
 $server = Start-Pinned $serverExe @() $serverMask -KeepInput
@@ -99,6 +110,7 @@ $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
 $env_ = [ordered]@{
   Date = (Get-Date -Format o); Machine = @{ Cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name; LogicalCores = $cores; OS = [Environment]::OSVersion.VersionString }
   Defender = $defender
+  DownloadManagersFound = $downloadManagers
   WindowsUpdateService = "$((Get-Service wuauserv -ErrorAction SilentlyContinue).Status)"
   PowerPlan = ((powercfg /getactivescheme) -join ' ')
   Dotnet = (& "C:\Program Files\dotnet\dotnet.exe" --version)
@@ -124,7 +136,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
   $dir = Join-Path $work $group
   New-Item -ItemType Directory -Force $dir | Out-Null
   $row = [ordered]@{ scenario = $scenario; client = $client; round = $round; warmup = ($round -eq 0); seconds = $null; mbps = $null; ttfbMs = $null; p50 = $null; p95 = $null
-                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; command = '' }
+                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; dmProcesses = ($downloadManagers -join '; '); command = '' }
   try {
     $sha = (Invoke-RestMethod "$http/sha?size=$bytes&seed=42")
     if ($client -like 'engine-*') {
@@ -147,10 +159,19 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
         $arguments = @('-x', "$Connections", '-s', "$Connections", '-k', '1M', '--file-allocation=none', '--max-tries=50', '--retry-wait=1', '--console-log-level=warn',
                        '--summary-interval=0', '--allow-overwrite=true', '--auto-file-renaming=false', '-d', $dir, '-o', 'file.bin')
         $exe = $Aria2
+      } elseif ($client -like 'browser-*') {
+        $arguments = @((Join-Path $PSScriptRoot 'browser-dl.mjs'), '--browser', ($client -replace '^browser-', ''), '--out', $dir, '--timeout', '900', '--url')
+        $exe = (Get-Command node).Source
       } else { throw "unknown client $client" }
       $arguments += $urls[0]
       $row.command = "$([IO.Path]::GetFileName($exe)) " + (($arguments | Where-Object { $_ -ne $urls[0] }) -join ' ') + ' <url>'
       $r = Measure-Client $exe $arguments
+      if ($client -like 'browser-*') {
+        $b = $null; try { $b = $r.Out | ConvertFrom-Json } catch { }
+        if (-not $b) { throw "browser client printed nothing usable (exit $($r.Exit)): $($r.Out) $($r.Err)" }
+        if ($b.error) { throw "browser download failed: $($b.error)" }
+        $file = $b.file; $r.Seconds = $b.seconds
+      }
       $row.seconds = $r.Seconds; $row.cpuSeconds = $r.Cpu; $row.peakMB = $r.PeakMB
       if ($client -eq 'curl' -and $r.Out -match '^(\S+) (\S+)$') { $row.ttfbMs = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 1000; $row.seconds = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) }
       if ($r.Exit -ne 0) { $row.error = "exit $($r.Exit): $($r.Err)" }
@@ -162,6 +183,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
     $log = @($logJson)
     $row.connections = @($log | Select-Object -ExpandProperty connection -Unique).Count
     $row.requests = $log.Count
+    if ($client -like 'browser-*' -and $log.Count -eq 0) { throw 'the server saw no request from the browser: something else downloaded the file' }
     $row.extraMB = [math]::Round((($log | Measure-Object -Property sent -Sum).Sum - $bytes * $count) / 1MB, 2)
     if ($null -eq $row.ttfbMs) {
       $first = @($log | Where-Object { $_.firstByteMs -ge 0 } | Sort-Object startMs | Select-Object -First 1)
@@ -180,6 +202,9 @@ try {
     for ($round = 0; $round -le $Rounds; $round++) {
       foreach ($client in $active) {
         $row = Run-One $scenario $client $round
+        if ($client -like 'browser-*' -and ($row.error -or -not $row.hashOk)) {
+          throw "Browser run failed, not written to the CSV ($scenario $client round ${round}): $($row.error) hash ok: $($row.hashOk)"
+        }
         $rows.Add($row)
         $row | Export-Csv $csv -NoTypeInformation -Append
         '{0,-3} {1,-11} r{2} {3,7:N2} s {4,7:N2} MB/s  ttfb {5,6:N0} ms  conn {6,2}  hash {7}  {8}{9}' -f $scenario, $client, $round, $row.seconds, $row.mbps, $row.ttfbMs, $row.connections, $row.hashOk,
