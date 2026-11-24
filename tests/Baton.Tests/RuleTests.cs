@@ -66,7 +66,19 @@ public sealed class RuleTests : IAsyncLifetime
     [InlineData("a.msc")]
     [InlineData("a.pif")]
     [InlineData("a.xll")]
+    [InlineData("a.doc")]     // the old binary Office formats can carry macros too, whatever the extension says about "no macros"
+    [InlineData("a.xls")]
+    [InlineData("a.ppt")]
+    [InlineData("A.DOC")]
     public void MoreShellRunnableTypes_AreNeverOpenedByARule(string name) => Assert.True(ExecutableTypes.IsRunnable(name));
+
+    [Theory]
+    [InlineData("a.docx")]    // the formats without macros stay openable
+    [InlineData("a.xlsx")]
+    [InlineData("a.pptx")]
+    [InlineData("a.pdf")]
+    [InlineData("a.txt")]
+    public void OfficeFormatsWithoutMacros_AreNotBlocked(string name) => Assert.False(ExecutableTypes.IsRunnable(name));
 
     [Fact]
     public async Task SkipConfirmation_UsesTheBrowsersFileName_NotOnlyTheAddress()

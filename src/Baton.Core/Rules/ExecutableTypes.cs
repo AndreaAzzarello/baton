@@ -13,6 +13,8 @@ public static class ExecutableTypes
         ".py", ".pyw", ".pyz", ".rb", ".pl", ".php", ".sh", ".bash", ".ps2", ".jnlp", ".xbap", ".rdp", ".appinstaller", ".appxbundle", ".msixbundle",
         ".htm", ".html", ".xhtml", ".mht", ".mhtml", ".svg", ".xsl", ".xslt", ".slk", ".iqy", ".odc", ".mde", ".ade", ".adp", ".accde", ".accdr",
         ".msh", ".msh1", ".msh2", ".mshxml", ".ps1xml", ".psc1", ".cer", ".crt", ".der",
+        // The old binary Office formats: macros do not need a special extension there.
+        ".doc", ".xls", ".ppt",
     };
 
     /// <summary>True for a path or an extension (with its dot) of a program or script.</summary>
