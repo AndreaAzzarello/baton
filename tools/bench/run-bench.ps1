@@ -1,0 +1,217 @@
+<#
+.SYNOPSIS
+  Runs the benchmark: BenchServer, the engine of 1.4.2 and of HEAD, and the other clients, on the scenarios S1-S7. See tools/bench/README.md.
+.DESCRIPTION
+  Rounds are alternated (client A, client B, A, B...) inside every scenario; round 0 of each series is a warm-up, written to the CSV
+  with warmup=true and left out of the summary. Results go to %LOCALAPPDATA%\Baton-bench\<date>\ (results.csv, summary.csv, env.json),
+  never into the repository. The server is pinned to the upper half of the cores and the clients to the lower half.
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench\run-bench.ps1 -Clients engine-old,engine-new -Scenarios s1,s2 -Rounds 5
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench\run-bench.ps1 -Noise      # the same binary 10 times: how big is the noise
+#>
+param(
+  [string[]]$Scenarios = @('s1', 's2', 's3', 's4', 's5', 's6', 's7'),
+  [string[]]$Clients = @('engine-old', 'engine-new'),   # engine-old, engine-new, curl, aria2c
+  [int]$Rounds = 5,
+  [int]$SizeMB = 100,
+  [int]$Connections = 8,
+  [switch]$Noise,
+  [string]$Out,
+  [string]$OldEngine = (Join-Path $env:LOCALAPPDATA 'Baton-bench\src-1.4.2\tools\bench\EngineBench\bin\Release\net10.0\EngineBench.exe'),
+  [string]$NewEngine,
+  [string]$Aria2 = (Join-Path $env:LOCALAPPDATA 'Baton-bench\tools\aria2\aria2c.exe')
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path (Split-Path $PSScriptRoot)
+if (-not $NewEngine) { $NewEngine = Join-Path $root 'tools\bench\EngineBench\bin\Release\net10.0\EngineBench.exe' }
+$serverExe = Join-Path $root 'tools\bench\BenchServer\bin\Release\net10.0\BenchServer.exe'
+# powershell -File hands a,b,c over as one string
+$Scenarios = @($Scenarios | ForEach-Object { $_ -split ',' }); $Clients = @($Clients | ForEach-Object { $_ -split ',' })
+if ($Noise) { $Clients = @('engine-new'); $Rounds = 10 }
+if (-not $Out) { $Out = Join-Path $env:LOCALAPPDATA ("Baton-bench\" + (Get-Date -Format 'yyyy-MM-dd-HHmm') + $(if ($Noise) { '-noise' } else { '' })) }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$work = Join-Path $env:TEMP ('baton-bench-work-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $work | Out-Null
+
+$cores = [Environment]::ProcessorCount
+$all = [long]([math]::Pow(2, $cores) - 1)
+$half = [math]::Max(1, [int]($cores / 2))
+$clientMask = [long]([math]::Pow(2, $half) - 1)
+$serverMask = if ($cores -ge 4) { $all - $clientMask } else { $all }
+
+# --- scenarios: the query of the address (BenchServer) and what the client does --------------------------------------
+$bytes = [long]$SizeMB * 1MB
+$definitions = [ordered]@{
+  s1 = @{ Query = 'conn=2000000&rtt=40'; Text = 'every connection limited to 2 MB/s, 40 ms RTT' }
+  s2 = @{ Query = 'total=40000000&rtt=10'; Text = 'one 40 MB/s link, no per-connection limit' }
+  s3 = @{ Query = 'ranges=0&conn=10000000&rtt=20'; Text = 'no Range support, 10 MB/s' }
+  s4 = @{ Query = 'conn=2000000&rtt=40&maxconn=4&retry=1'; Text = 'at most 4 simultaneous requests, 429 beyond' }
+  s5 = @{ Query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&seed=7"; Text = 'unstable: cut connections, 503, stalls' }
+  s6 = @{ Query = 'conn=2000000&rtt=40'; Text = 'paused at 30 % and started again'; PauseAt = 0.3; EngineOnly = $true }
+  s7 = @{ Query = 'conn=2000000&rtt=40'; Text = '10 downloads from one host'; Downloads = 10; EngineOnly = $true }
+}
+
+# --- helpers --------------------------------------------------------------------------------------------------------
+function Quote-Argument([string]$value) { '"' + ($value -replace '"', '\"') + '"' }
+
+function Start-Pinned([string]$exe, [string[]]$arguments, [long]$mask, [switch]$KeepInput) {
+  $psi = New-Object Diagnostics.ProcessStartInfo $exe
+  $psi.Arguments = ($arguments | ForEach-Object { Quote-Argument $_ }) -join ' '
+  $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = [bool]$KeepInput
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $p = [Diagnostics.Process]::Start($psi)
+  try { $p.ProcessorAffinity = [IntPtr]$mask } catch { }
+  $p
+}
+
+# Runs a client to its end; returns what it printed, the wall time, its CPU time and its peak working set.
+function Measure-Client([string]$exe, [string[]]$arguments) {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Pinned $exe $arguments $clientMask
+  $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+  $cpu = [TimeSpan]::Zero; $peak = 0
+  while (-not $p.HasExited) {
+    Start-Sleep -Milliseconds 100
+    try { $p.Refresh(); $cpu = $p.TotalProcessorTime; $peak = [math]::Max($peak, $p.PeakWorkingSet64) } catch { }
+  }
+  $p.WaitForExit()
+  [pscustomobject]@{ Exit = $p.ExitCode; Out = $out.Result.Trim(); Err = $err.Result.Trim(); Seconds = $watch.Elapsed.TotalSeconds; Cpu = $cpu.TotalSeconds; PeakMB = $peak / 1MB }
+}
+
+function Median([double[]]$values) {
+  if (-not $values -or $values.Count -eq 0) { return $null }
+  $s = $values | Sort-Object
+  $n = $s.Count
+  if ($n % 2 -eq 1) { $s[($n - 1) / 2] } else { ($s[$n / 2 - 1] + $s[$n / 2]) / 2 }
+}
+
+# --- the server ------------------------------------------------------------------------------------------------------
+if (-not (Test-Path $serverExe)) { throw "BenchServer is not built: dotnet build tools\bench\BenchServer -c Release" }
+$server = Start-Pinned $serverExe @() $serverMask -KeepInput
+$http = ($server.StandardOutput.ReadLine() | ConvertFrom-Json).http
+if (-not $http) { throw 'BenchServer did not say where it listens' }
+"BenchServer at $http (pinned to mask 0x$($serverMask.ToString('x')), clients 0x$($clientMask.ToString('x')))"
+
+# --- the environment, once ------------------------------------------------------------------------------------------
+function Hash-Of([string]$path) { if ($path -and (Test-Path $path)) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null } }
+$defender = try { $m = Get-MpComputerStatus; @{ RealTimeProtection = $m.RealTimeProtectionEnabled; SignaturesUpdated = "$($m.AntivirusSignatureLastUpdated)" } } catch { @{ Note = 'not readable' } }
+$curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+$env_ = [ordered]@{
+  Date = (Get-Date -Format o); Machine = @{ Cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name; LogicalCores = $cores; OS = [Environment]::OSVersion.VersionString }
+  Defender = $defender
+  WindowsUpdateService = "$((Get-Service wuauserv -ErrorAction SilentlyContinue).Status)"
+  PowerPlan = ((powercfg /getactivescheme) -join ' ')
+  Dotnet = (& "C:\Program Files\dotnet\dotnet.exe" --version)
+  Commit = (git -C $root rev-parse --short HEAD)
+  Settings = @{ Scenarios = $Scenarios; Clients = $Clients; Rounds = $Rounds; SizeMB = $SizeMB; Connections = $Connections; Noise = [bool]$Noise }
+  Clients = [ordered]@{
+    'engine-old' = @{ Path = $OldEngine; Sha256 = (Hash-Of $OldEngine) }
+    'engine-new' = @{ Path = $NewEngine; Sha256 = (Hash-Of $NewEngine) }
+    curl = @{ Path = $curl; Sha256 = (Hash-Of $curl); Version = ((& $curl --version | Select-Object -First 1)) }
+    aria2c = @{ Path = $Aria2; Sha256 = (Hash-Of $Aria2); Version = $(if (Test-Path $Aria2) { (& $Aria2 --version | Select-Object -First 1) } else { $null }) }
+  }
+}
+$env_ | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $Out 'env.json') -Encoding UTF8
+
+# --- the runs --------------------------------------------------------------------------------------------------------
+$csv = Join-Path $Out 'results.csv'
+$rows = New-Object System.Collections.Generic.List[object]
+function Run-One([string]$scenario, [string]$client, [int]$round) {
+  $d = $definitions[$scenario]
+  $group = "$scenario-$client-$round"
+  $count = if ($d.Downloads) { $d.Downloads } else { 1 }
+  $urls = @(1..$count | ForEach-Object { "$http/f/$scenario-$_-$SizeMB" + "MB.bin?size=$bytes&seed=42&$($d.Query)&group=$group" })
+  $dir = Join-Path $work $group
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $row = [ordered]@{ scenario = $scenario; client = $client; round = $round; warmup = ($round -eq 0); seconds = $null; mbps = $null; ttfbMs = $null; p50 = $null; p95 = $null
+                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; command = '' }
+  try {
+    $sha = (Invoke-RestMethod "$http/sha?size=$bytes&seed=42")
+    if ($client -like 'engine-*') {
+      $exe = if ($client -eq 'engine-old') { $OldEngine } else { $NewEngine }
+      $arguments = @('--connections', "$Connections", '--data', (Join-Path $dir 'engine'), '--timeout', '900')
+      if ($d.PauseAt) { $arguments += @('--pause-at', "$($d.PauseAt)") }
+      foreach ($u in $urls) { $arguments += @('--url', $u) }
+      $row.command = "$([IO.Path]::GetFileName($exe)) " + ($arguments -join ' ')
+      $r = Measure-Client $exe $arguments
+      $j = $r.Out | ConvertFrom-Json
+      $row.seconds = $j.Seconds; $row.mbps = $j.MeanMBps; $row.ttfbMs = $j.FirstByteMs; $row.p50 = $j.P50MBps; $row.p95 = $j.P95MBps
+      $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.hashOk = $j.HashOk; $row.error = $j.Error
+    } else {
+      $file = Join-Path $dir 'file.bin'
+      if ($client -eq 'curl') {
+        $arguments = @('-sS', '-o', $file, '-w', '%{time_starttransfer} %{time_total}')
+        if ($scenario -eq 's5') { $arguments += @('--retry', '50', '--retry-delay', '1', '--retry-all-errors', '-C', '-') }
+        $exe = $curl
+      } elseif ($client -eq 'aria2c') {
+        $arguments = @('-x', "$Connections", '-s', "$Connections", '-k', '1M', '--file-allocation=none', '--max-tries=50', '--retry-wait=1', '--console-log-level=warn',
+                       '--summary-interval=0', '--allow-overwrite=true', '--auto-file-renaming=false', '-d', $dir, '-o', 'file.bin')
+        $exe = $Aria2
+      } else { throw "unknown client $client" }
+      $arguments += $urls[0]
+      $row.command = "$([IO.Path]::GetFileName($exe)) " + (($arguments | Where-Object { $_ -ne $urls[0] }) -join ' ') + ' <url>'
+      $r = Measure-Client $exe $arguments
+      $row.seconds = $r.Seconds; $row.cpuSeconds = $r.Cpu; $row.peakMB = $r.PeakMB
+      if ($client -eq 'curl' -and $r.Out -match '^(\S+) (\S+)$') { $row.ttfbMs = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 1000; $row.seconds = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) }
+      if ($r.Exit -ne 0) { $row.error = "exit $($r.Exit): $($r.Err)" }
+      $row.hashOk = (Test-Path $file) -and ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sha)
+      if ($row.seconds -gt 0 -and $row.hashOk) { $row.mbps = $bytes / $row.seconds / 1e6 }
+    }
+    # what the server saw: connections, requests, and the bytes it sent beyond one copy of the files
+    $logJson = Invoke-RestMethod "$http/log?group=$group"   # Windows PowerShell hands a JSON array over as one object: take it out of its wrapper
+    $log = @($logJson)
+    $row.connections = @($log | Select-Object -ExpandProperty connection -Unique).Count
+    $row.requests = $log.Count
+    $row.extraMB = [math]::Round((($log | Measure-Object -Property sent -Sum).Sum - $bytes * $count) / 1MB, 2)
+    if ($null -eq $row.ttfbMs) {
+      $first = @($log | Where-Object { $_.firstByteMs -ge 0 } | Sort-Object startMs | Select-Object -First 1)
+      if ($first) { $row.ttfbMs = $first[0].firstByteMs - $first[0].startMs }
+    }
+  } catch { $row.error = ("$($row.error) $($_.Exception.Message)").Trim() }
+  finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+  [pscustomobject]$row
+}
+
+try {
+  foreach ($scenario in $Scenarios) {
+    $d = $definitions[$scenario]
+    $active = @($Clients | Where-Object { -not ($d.EngineOnly -and $_ -notlike 'engine-*') })
+    "== $scenario ($($d.Text)): $($active -join ', '), $Rounds rounds + a warm-up"
+    for ($round = 0; $round -le $Rounds; $round++) {
+      foreach ($client in $active) {
+        $row = Run-One $scenario $client $round
+        $rows.Add($row)
+        $row | Export-Csv $csv -NoTypeInformation -Append
+        '{0,-3} {1,-11} r{2} {3,7:N2} s {4,7:N2} MB/s  ttfb {5,6:N0} ms  conn {6,2}  hash {7}  {8}{9}' -f $scenario, $client, $round, $row.seconds, $row.mbps, $row.ttfbMs, $row.connections, $row.hashOk,
+          $(if ($round -eq 0) { '(warm-up) ' } else { '' }), $row.error
+      }
+    }
+  }
+} finally {
+  $server.StandardInput.Close()
+  if (-not $server.WaitForExit(5000)) { $server.Kill() }
+  Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+
+# --- the summary: median, min, max and the number of rounds, warm-ups left out ----------------------------------------
+$summary = $rows | Where-Object { -not $_.warmup -and -not $_.error -and $_.hashOk } | Group-Object scenario, client | ForEach-Object {
+  $g = $_.Group
+  $s = $g | ForEach-Object { [double]$_.seconds }
+  [pscustomobject][ordered]@{
+    scenario = $g[0].scenario; client = $g[0].client; rounds = $g.Count
+    medianSeconds = [math]::Round((Median $s), 3); minSeconds = [math]::Round(($s | Measure-Object -Minimum).Minimum, 3); maxSeconds = [math]::Round(($s | Measure-Object -Maximum).Maximum, 3)
+    spreadPercent = [math]::Round((($s | Measure-Object -Maximum).Maximum - ($s | Measure-Object -Minimum).Minimum) / (Median $s) * 100, 2)
+    medianMBps = [math]::Round((Median ($g | ForEach-Object { [double]$_.mbps })), 2)
+    medianTtfbMs = [math]::Round((Median ($g | Where-Object { $null -ne $_.ttfbMs } | ForEach-Object { [double]$_.ttfbMs })), 0)
+    medianCpuSeconds = [math]::Round((Median ($g | ForEach-Object { [double]$_.cpuSeconds })), 2)
+    medianPeakMB = [math]::Round((Median ($g | ForEach-Object { [double]$_.peakMB })), 1)
+    medianConnections = (Median ($g | ForEach-Object { [double]$_.connections }))
+    medianExtraMB = [math]::Round((Median ($g | ForEach-Object { [double]$_.extraMB })), 2)
+  }
+}
+$summary | Export-Csv (Join-Path $Out 'summary.csv') -NoTypeInformation
+$failed = @($rows | Where-Object { -not $_.warmup -and ($_.error -or -not $_.hashOk) })
+''
+$summary | Format-Table -AutoSize | Out-String -Width 200
+if ($failed.Count) { "WARNING: $($failed.Count) rounds failed or had a wrong hash (see results.csv)" }
+"Results: $Out"

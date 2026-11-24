@@ -11,5 +11,6 @@
   </Folder>
   <Folder Name="/tools/bench/">
     <Project Path="tools/bench/BenchServer/BenchServer.csproj" />
+    <Project Path="tools/bench/EngineBench/EngineBench.csproj" />
   </Folder>
 </Solution>

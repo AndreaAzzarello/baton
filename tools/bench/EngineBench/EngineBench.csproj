@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Level (a) of the benchmark (tools/bench/README.md): a real DownloadService with a temporary store, run against BenchServer.
+       It uses only the API that 1.4.2 and later share, so the same folder is built in the v1.4.2 worktree and on HEAD and the two
+       builds are compared. Part of the solution, in no package. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- the source-generated P/Invoke of kernel32.dll needs it -->
+    <RootNamespace>Baton.Bench</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Baton.Core\Baton.Core.csproj" />
+  </ItemGroup>
+
+</Project>
