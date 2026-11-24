@@ -19,7 +19,9 @@ param(
   [string]$Out,
   [string]$OldEngine = (Join-Path $env:LOCALAPPDATA 'Baton-bench\src-1.4.2\tools\bench\EngineBench\bin\Release\net10.0\EngineBench.exe'),
   [string]$NewEngine,
-  [string]$Aria2 = (Join-Path $env:LOCALAPPDATA 'Baton-bench\tools\aria2\aria2c.exe')
+  [string]$Aria2 = (Join-Path $env:LOCALAPPDATA 'Baton-bench\tools\aria2\aria2c.exe'),
+  [string]$BatonOldDir = (Join-Path $env:LOCALAPPDATA 'Baton-bench\tools\baton-1.4.2'),   # Baton.exe + batonctl.exe of a verified release (get-baton-release.ps1)
+  [string]$BatonNewDir = (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'publish')    # the local build: dotnet publish of Baton.App and Baton.Cli
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
@@ -97,6 +99,9 @@ if (($Clients | Where-Object { $_ -like 'browser-*' }) -and $downloadManagers.Co
   throw "Refusing to measure a browser: download manager(s) running: $($downloadManagers -join ', '). They take the browser's downloads over; close them and run again."
 }
 
+# --- the end-to-end client (real Baton.exe driven by batonctl) ---
+. (Join-Path $PSScriptRoot 'baton-e2e.ps1')
+
 # --- the server ------------------------------------------------------------------------------------------------------
 if (-not (Test-Path $serverExe)) { throw "BenchServer is not built: dotnet build tools\bench\BenchServer -c Release" }
 $server = Start-Pinned $serverExe @() $serverMask -KeepInput
@@ -122,6 +127,10 @@ $env_ = [ordered]@{
   Clients = [ordered]@{
     'engine-old' = @{ Path = $OldEngine; Sha256 = (Hash-Of $OldEngine) }
     'engine-new' = @{ Path = $NewEngine; Sha256 = (Hash-Of $NewEngine) }
+    'baton-old' = @{ Path = $BatonOldDir; BatonSha256 = (Hash-Of (Join-Path $BatonOldDir 'Baton.exe')); BatonctlSha256 = (Hash-Of (Join-Path $BatonOldDir 'batonctl.exe'))
+                     Version = $(if (Test-Path (Join-Path $BatonOldDir 'Baton.exe')) { (Get-Item (Join-Path $BatonOldDir 'Baton.exe')).VersionInfo.FileVersion }) }
+    'baton-new' = @{ Path = $BatonNewDir; BatonSha256 = (Hash-Of (Join-Path $BatonNewDir 'Baton.exe')); BatonctlSha256 = (Hash-Of (Join-Path $BatonNewDir 'batonctl.exe'))
+                     Version = $(if (Test-Path (Join-Path $BatonNewDir 'Baton.exe')) { (Get-Item (Join-Path $BatonNewDir 'Baton.exe')).VersionInfo.FileVersion }) }
     curl = @{ Path = $curl; Sha256 = (Hash-Of $curl); Version = ((& $curl --version | Select-Object -First 1)) }
     aria2c = @{ Path = $Aria2; Sha256 = (Hash-Of $Aria2); Version = $(if (Test-Path $Aria2) { (& $Aria2 --version | Select-Object -First 1) } else { $null }) }
   }
@@ -154,6 +163,14 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
       $j = $r.Out | ConvertFrom-Json
       $row.seconds = $j.Seconds; $row.mbps = $j.MeanMBps; $row.ttfbMs = $j.FirstByteMs; $row.p50 = $j.P50MBps; $row.p95 = $j.P95MBps
       $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.writeOps = $j.WriteOps; $row.otherOps = $j.OtherOps; $row.dbCommits = $j.DbCommits; $row.hashOk = $j.HashOk; $row.error = $j.Error
+    } elseif ($client -like 'baton-*') {
+      $appDir = if ($client -eq 'baton-old') { $BatonOldDir } else { $BatonNewDir }
+      $files = Join-Path $dir 'files'
+      $row.command = 'Baton.exe --background (BATON_DATA isolated) + batonctl add <urls> --folder <folder> --start --allow-duplicate, polled with batonctl list --json'
+      $m = Measure-Baton $appDir $urls $files (Join-Path $dir 'data')
+      $row.seconds = $m.Seconds; $row.cpuSeconds = $m.Cpu; $row.peakMB = $m.PeakMB; $row.error = $m.Error
+      $got = @(Get-ChildItem $files -File -ErrorAction SilentlyContinue)
+      $row.hashOk = ($got.Count -eq $urls.Count) -and (@($got | Where-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha }).Count -eq 0)
     } else {
       $file = Join-Path $dir 'file.bin'
       if ($client -eq 'curl') {
@@ -188,6 +205,11 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
     $log = @($logJson)
     $row.connections = @($log | Select-Object -ExpandProperty connection -Unique).Count
     $row.requests = $log.Count
+    if ($client -like 'baton-*' -and $log.Count) {
+      # the time of the end-to-end client is the server's: first request to last byte, not the polling of batonctl
+      $span = ($log | Measure-Object -Property endMs -Maximum).Maximum - ($log | Measure-Object -Property startMs -Minimum).Minimum
+      if ($span -gt 0 -and $row.hashOk) { $row.seconds = $span / 1000; $row.mbps = $bytes * $count / $row.seconds / 1e6 }
+    }
     if ($client -like 'browser-*' -and $log.Count -eq 0) { throw 'the server saw no request from the browser: something else downloaded the file' }
     $row.extraMB = [math]::Round((($log | Measure-Object -Property sent -Sum).Sum - $bytes * $count) / 1MB, 2)
     if ($null -eq $row.ttfbMs) {
