@@ -17,7 +17,7 @@ public static partial class Program
 {
     private sealed record Run(
         string Scenario, int Downloads, long Bytes, double Seconds, double FirstByteMs, double MeanMBps, double P50MBps, double P95MBps,
-        double CpuSeconds, double PeakMB, long WrittenBytes, bool HashOk, string? Error);
+        double CpuSeconds, double PeakMB, long WrittenBytes, long WriteOps, long OtherOps, long DbCommits, bool HashOk, string? Error);
 
     public static async Task<int> Main(string[] args)
     {
@@ -71,6 +71,7 @@ public static partial class Program
     private static async Task<Run> RunAsync(List<string> urls, int connections, double pauseAt, TimeSpan timeout, string root, string folder)
     {
         using var store = new DownloadStore(Path.Combine(root, "downloads.db"));
+        HookCommits(store);
         await using var service = new DownloadService(store);
         var settings = service.Settings;
         settings.MaxConnections = connections;
@@ -79,6 +80,8 @@ public static partial class Program
 
         var cpuBefore = Process.GetCurrentProcess().TotalProcessorTime;
         var ioBefore = WrittenBytes();
+        var (writeOpsBefore, otherOpsBefore) = Operations();
+        var commitsBefore = Interlocked.Read(ref _commits);
         var watch = Stopwatch.StartNew();
         var ids = urls.Select(u => service.Add(u, folder, Path.GetFileName(new Uri(u).AbsolutePath), startNow: true, skipDuplicateCheck: true)).ToList();
 
@@ -126,6 +129,8 @@ public static partial class Program
         var seconds = watch.Elapsed.TotalSeconds;
         var cpu = (Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalSeconds;
         var written = WrittenBytes() - ioBefore;
+        var (writeOpsAfter, otherOpsAfter) = Operations();
+        var commits = Interlocked.Read(ref _commits) - commitsBefore;
 
         var hashOk = error is null;
         long bytes = 0;
@@ -153,11 +158,29 @@ public static partial class Program
         return new Run(
             Scenario: new Uri(urls[0]).Query, Downloads: urls.Count, Bytes: bytes, Seconds: seconds, FirstByteMs: firstByteMs,
             MeanMBps: seconds > 0 ? bytes / seconds / 1e6 : 0, P50MBps: Percentile(ordered, 0.50), P95MBps: Percentile(ordered, 0.95),
-            CpuSeconds: cpu, PeakMB: Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0, WrittenBytes: written, HashOk: hashOk, Error: error);
+            CpuSeconds: cpu, PeakMB: Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0, WrittenBytes: written,
+            WriteOps: writeOpsAfter - writeOpsBefore, OtherOps: otherOpsAfter - otherOpsBefore, DbCommits: commits, HashOk: hashOk, Error: error);
     }
 
     private static double Percentile(List<double> ordered, double p) =>
         ordered.Count == 0 ? 0 : ordered[Math.Min(ordered.Count - 1, (int)(p * ordered.Count))];
+
+    // Transactions committed on the store's connection, counted with SQLite's own commit hook. The store's connection is private and the
+    // same in 1.4.2 and in HEAD, so reflection reads both without touching the product code.
+    private static long _commits;
+    private static SQLitePCL.delegate_commit? _commitHook;
+
+    private static void HookCommits(DownloadStore store)
+    {
+        var field = typeof(DownloadStore).GetField("_db", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (field?.GetValue(store) is not Microsoft.Data.Sqlite.SqliteConnection connection) return;
+        _commitHook = _ => { Interlocked.Increment(ref _commits); return 0; };
+        SQLitePCL.raw.sqlite3_commit_hook(connection.Handle, _commitHook, null);
+    }
+
+    // Write calls of the whole process (downloaded data and database alike) and "other" operations, which include flushes to disk.
+    private static (long Writes, long Other) Operations() =>
+        GetProcessIoCounters(Process.GetCurrentProcess().Handle, out var counters) ? ((long)counters.WriteOperationCount, (long)counters.OtherOperationCount) : (0, 0);
 
     private static long WrittenBytes() => GetProcessIoCounters(Process.GetCurrentProcess().Handle, out var counters) ? (long)counters.WriteTransferCount : 0;
 

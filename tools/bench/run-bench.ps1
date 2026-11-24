@@ -10,7 +10,7 @@
   powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench\run-bench.ps1 -Noise      # the same binary 10 times: how big is the noise
 #>
 param(
-  [string[]]$Scenarios = @('s1', 's2', 's3', 's4', 's5', 's6', 's7'),
+  [string[]]$Scenarios = @('s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'),
   [string[]]$Clients = @('engine-old', 'engine-new'),   # engine-old, engine-new, curl, aria2c
   [int]$Rounds = 5,
   [int]$SizeMB = 100,
@@ -46,8 +46,9 @@ $definitions = [ordered]@{
   s2 = @{ Query = 'total=40000000&rtt=10'; Text = 'one 40 MB/s link, no per-connection limit' }
   s3 = @{ Query = 'ranges=0&conn=10000000&rtt=20'; Text = 'no Range support, 10 MB/s' }
   s4 = @{ Query = 'conn=2000000&rtt=40&maxconn=4&retry=1'; Text = 'at most 4 simultaneous requests, 429 beyond' }
-  s5 = @{ Query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&seed=7"; Text = 'unstable: cut connections, 503, stalls' }
+  s5 = @{ Query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&seed=7"; Text = 'unstable: cut connections, 503, stalls'; NoBrowser = $true }
   s6 = @{ Query = 'conn=2000000&rtt=40'; Text = 'paused at 30 % and started again'; PauseAt = 0.3; EngineOnly = $true }
+  s8 = @{ Query = 'rtt=0'; Text = 'unlimited loopback, 1 GB: disk and CPU costs show'; SizeMB = 1024 }
   s7 = @{ Query = 'conn=2000000&rtt=40'; Text = '10 downloads from one host'; Downloads = 10; EngineOnly = $true }
 }
 
@@ -114,7 +115,9 @@ $env_ = [ordered]@{
   WindowsUpdateService = "$((Get-Service wuauserv -ErrorAction SilentlyContinue).Status)"
   PowerPlan = ((powercfg /getactivescheme) -join ' ')
   Dotnet = (& "C:\Program Files\dotnet\dotnet.exe" --version)
-  Commit = (git -C $root rev-parse --short HEAD)
+  Commit = (git -C $root rev-parse HEAD)
+  TreeDirty = [bool]@(git -C $root status --porcelain --untracked-files=no).Count   # true: the numbers do not come from the commit alone
+  DirtyFiles = @(git -C $root status --porcelain --untracked-files=no | ForEach-Object { $_.Substring(3) })
   Settings = @{ Scenarios = $Scenarios; Clients = $Clients; Rounds = $Rounds; SizeMB = $SizeMB; Connections = $Connections; Noise = [bool]$Noise }
   Clients = [ordered]@{
     'engine-old' = @{ Path = $OldEngine; Sha256 = (Hash-Of $OldEngine) }
@@ -132,11 +135,13 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
   $d = $definitions[$scenario]
   $group = "$scenario-$client-$round"
   $count = if ($d.Downloads) { $d.Downloads } else { 1 }
-  $urls = @(1..$count | ForEach-Object { "$http/f/$scenario-$_-$SizeMB" + "MB.bin?size=$bytes&seed=42&$($d.Query)&group=$group" })
+  $size = if ($d.SizeMB) { $d.SizeMB } else { $SizeMB }   # this scenario's file, in MB
+  $bytes = [long]$size * 1MB
+  $urls = @(1..$count | ForEach-Object { "$http/f/$scenario-$_-$size" + "MB.bin?size=$bytes&seed=42&$($d.Query)&group=$group" })
   $dir = Join-Path $work $group
   New-Item -ItemType Directory -Force $dir | Out-Null
   $row = [ordered]@{ scenario = $scenario; client = $client; round = $round; warmup = ($round -eq 0); seconds = $null; mbps = $null; ttfbMs = $null; p50 = $null; p95 = $null
-                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; dmProcesses = ($downloadManagers -join '; '); command = '' }
+                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; writeOps = $null; otherOps = $null; dbCommits = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; dmProcesses = ($downloadManagers -join '; '); command = '' }
   try {
     $sha = (Invoke-RestMethod "$http/sha?size=$bytes&seed=42")
     if ($client -like 'engine-*') {
@@ -148,7 +153,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
       $r = Measure-Client $exe $arguments
       $j = $r.Out | ConvertFrom-Json
       $row.seconds = $j.Seconds; $row.mbps = $j.MeanMBps; $row.ttfbMs = $j.FirstByteMs; $row.p50 = $j.P50MBps; $row.p95 = $j.P95MBps
-      $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.hashOk = $j.HashOk; $row.error = $j.Error
+      $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.writeOps = $j.WriteOps; $row.otherOps = $j.OtherOps; $row.dbCommits = $j.DbCommits; $row.hashOk = $j.HashOk; $row.error = $j.Error
     } else {
       $file = Join-Path $dir 'file.bin'
       if ($client -eq 'curl') {
@@ -197,7 +202,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
 try {
   foreach ($scenario in $Scenarios) {
     $d = $definitions[$scenario]
-    $active = @($Clients | Where-Object { -not ($d.EngineOnly -and $_ -notlike 'engine-*') })
+    $active = @($Clients | Where-Object { -not (($d.EngineOnly -and $_ -notlike 'engine-*') -or ($d.NoBrowser -and $_ -like 'browser-*')) })
     "== $scenario ($($d.Text)): $($active -join ', '), $Rounds rounds + a warm-up"
     for ($round = 0; $round -le $Rounds; $round++) {
       foreach ($client in $active) {
@@ -229,6 +234,10 @@ $summary = $rows | Where-Object { -not $_.warmup -and -not $_.error -and $_.hash
     medianMBps = [math]::Round((Median ($g | ForEach-Object { [double]$_.mbps })), 2)
     medianTtfbMs = [math]::Round((Median ($g | Where-Object { $null -ne $_.ttfbMs } | ForEach-Object { [double]$_.ttfbMs })), 0)
     medianCpuSeconds = [math]::Round((Median ($g | ForEach-Object { [double]$_.cpuSeconds })), 2)
+    medianWrittenMB = [math]::Round((Median ($g | Where-Object { $null -ne $_.writtenMB } | ForEach-Object { [double]$_.writtenMB })), 1)
+    medianWriteOps = (Median ($g | Where-Object { $null -ne $_.writeOps } | ForEach-Object { [double]$_.writeOps }))
+    medianOtherOps = (Median ($g | Where-Object { $null -ne $_.otherOps } | ForEach-Object { [double]$_.otherOps }))
+    medianDbCommits = (Median ($g | Where-Object { $null -ne $_.dbCommits } | ForEach-Object { [double]$_.dbCommits }))
     medianPeakMB = [math]::Round((Median ($g | ForEach-Object { [double]$_.peakMB })), 1)
     medianConnections = (Median ($g | ForEach-Object { [double]$_.connections }))
     medianExtraMB = [math]::Round((Median ($g | ForEach-Object { [double]$_.extraMB })), 2)
