@@ -33,15 +33,18 @@ if (!exe) {
 
 // A download manager would take the download over (they hook into headless browsers with a throw-away profile too): refuse to measure.
 const known = JSON.parse(readFileSync(new URL("./download-managers.json", import.meta.url), "utf8")).processes;
-const running = new Set(
-  spawnSync("tasklist", ["/fo", "csv", "/nh"], { encoding: "utf8" })
-    .stdout.split(/\r?\n/)
-    .map((line) => (line.match(/^"([^"]+)"/) ?? [])[1]?.toLowerCase())
-    .filter(Boolean),
-);
-const found = known.filter((k) => running.has(k.exe));
-if (found.length) {
-  console.error(`Refusing to measure a browser: download manager(s) running: ${found.map((k) => `${k.exe} (${k.product})`).join(", ")}. They take the browser's downloads over; close them and run again.`);
+const runningManagers = () => {
+  const names = new Set(
+    spawnSync("tasklist", ["/fo", "csv", "/nh"], { encoding: "utf8" })
+      .stdout.split(String.fromCharCode(10))
+      .map((line) => (line.match(/^"([^"]+)"/) ?? [])[1]?.toLowerCase())
+      .filter(Boolean),
+  );
+  return known.filter((k) => names.has(k.exe)).map((k) => `${k.exe} (${k.product})`);
+};
+const before = runningManagers();
+if (before.length) {
+  console.error(`Refusing to measure a browser: download manager(s) running: ${before.join(", ")}. They take the browser's downloads over; close them and run again.`);
   process.exit(3);
 }
 
@@ -49,7 +52,7 @@ mkdirSync(out, { recursive: true });
 const profile = mkdtempSync(join(tmpdir(), "baton-bench-browser-"));
 const child = spawn(
   exe,
-  ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
+  ["--headless=new", "--remote-debugging-pipe", "--disable-extensions", "--disable-component-extensions-with-background-pages", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
   { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
 );
 const [, , , toBrowser, fromBrowser] = child.stdio;
@@ -109,6 +112,8 @@ try {
     timeoutMs,
   );
   const seconds = (done.at - started) / 1000;
+  const appeared = runningManagers();
+  if (appeared.length) throw new Error(`a download manager started during the run: ${appeared.join(", ")}`);
   const file = join(out, begin.params.suggestedFilename);
   if (done.params.state !== "completed") throw new Error(`download ${done.params.state}`);
   result = { browser, version, seconds, beginMs: begin.at - started, bytes: existsSync(file) ? statSync(file).size : done.params.receivedBytes, file, error: null };
