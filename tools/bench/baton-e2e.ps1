@@ -47,7 +47,7 @@ function Measure-Baton([string]$appDir, [string[]]$urls, [string]$folder, [strin
     $deadline = (Get-Date).AddSeconds(60)
     while (-not (@([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) }).Count)) {
       if ($p.HasExited) { throw "Baton exited at start (exit $($p.ExitCode))" }
-      if ((Get-Date) -gt $deadline) { throw "the isolated pipe (…$suffix) did not appear in 60 s" }
+      if ((Get-Date) -gt $deadline) { throw "the isolated pipe (...$suffix) did not appear in 60 s" }
       Start-Sleep -Milliseconds 200
     }
     $ver = Invoke-BatonCtl $ctl $data @('version', '--json')
