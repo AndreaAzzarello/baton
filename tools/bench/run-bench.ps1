@@ -53,6 +53,7 @@ $definitions = [ordered]@{
   s6 = @{ Query = 'conn=2000000&rtt=40'; Text = 'paused at 30 % and started again'; PauseAt = 0.3; EngineOnly = $true }
   s8 = @{ Query = 'rtt=0'; Text = 'unlimited loopback, 1 GB: disk and CPU costs show'; SizeMB = 1024 }
   s7 = @{ Query = 'conn=2000000&rtt=40'; Text = '10 downloads from one host'; Downloads = 10; EngineOnly = $true }
+  s7b = @{ Query = 'conn=2000000&rtt=40&maxconn=16&retry=1'; Text = '10 downloads from one host that refuses a 17th request with 429'; Downloads = 10; EngineOnly = $true }
 }
 
 # --- helpers --------------------------------------------------------------------------------------------------------
@@ -152,7 +153,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
   $dir = Join-Path $work $group
   New-Item -ItemType Directory -Force $dir | Out-Null
   $row = [ordered]@{ scenario = $scenario; client = $client; round = $round; warmup = ($round -eq 0); seconds = $null; mbps = $null; ttfbMs = $null; p50 = $null; p95 = $null
-                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; writeOps = $null; otherOps = $null; dbCommits = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; dmProcesses = ($downloadManagers -join '; '); command = '' }
+                     cpuSeconds = $null; peakMB = $null; writtenMB = $null; writeOps = $null; otherOps = $null; dbCommits = $null; lastFirstByteMs = $null; firstDoneMs = $null; peakEngineConnections = $null; peakRequests = $null; refused429 = $null; connections = $null; requests = $null; extraMB = $null; hashOk = $null; error = $null; dmProcesses = ($downloadManagers -join '; '); command = '' }
   try {
     $sha = (Invoke-RestMethod "$http/sha?size=$bytes&seed=42")
     if ($client -like 'engine-*') {
@@ -164,7 +165,7 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
       $r = Measure-Client $exe $arguments
       $j = $r.Out | ConvertFrom-Json
       $row.seconds = $j.Seconds; $row.mbps = $j.MeanMBps; $row.ttfbMs = $j.FirstByteMs; $row.p50 = $j.P50MBps; $row.p95 = $j.P95MBps
-      $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.writeOps = $j.WriteOps; $row.otherOps = $j.OtherOps; $row.dbCommits = $j.DbCommits; $row.hashOk = $j.HashOk; $row.error = $j.Error
+      $row.cpuSeconds = $j.CpuSeconds; $row.peakMB = $j.PeakMB; $row.writtenMB = $j.WrittenBytes / 1MB; $row.writeOps = $j.WriteOps; $row.otherOps = $j.OtherOps; $row.dbCommits = $j.DbCommits; $row.lastFirstByteMs = $j.LastFirstByteMs; $row.firstDoneMs = $j.FirstDoneMs; $row.peakEngineConnections = $j.PeakConnections; $row.hashOk = $j.HashOk; $row.error = $j.Error
     } elseif ($client -like 'baton-*') {
       $appDir = if ($client -eq 'baton-old') { $BatonOldDir } else { $BatonNewDir }
       $files = Join-Path $dir 'files'
@@ -207,6 +208,11 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
     $log = @($logJson)
     $row.connections = @($log | Select-Object -ExpandProperty connection -Unique).Count
     $row.requests = $log.Count
+    # most requests open at once on the server's clock, and the refusals (429)
+    $row.refused429 = @($log | Where-Object { $_.status -eq 429 }).Count
+    $edges = @($log | Where-Object { $_.endMs -ge 0 } | ForEach-Object { [pscustomobject]@{ t = [double]$_.startMs; d = 1 }; [pscustomobject]@{ t = [double]$_.endMs; d = -1 } } | Sort-Object t, d)
+    $open = 0; $peak = 0; foreach ($e in $edges) { $open += $e.d; if ($open -gt $peak) { $peak = $open } }
+    $row.peakRequests = $peak
     if ($client -like 'baton-*' -and $log.Count) {
       # End-to-end timing on the server's clock: from the first request to the last write of the files (the client's disk tail included,
       # which matters when the network is fast), not from the polling of batonctl. Time to first byte is the first byte of DATA, not of

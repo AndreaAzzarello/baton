@@ -17,7 +17,8 @@ public static partial class Program
 {
     private sealed record Run(
         string Scenario, int Downloads, long Bytes, double Seconds, double FirstByteMs, double MeanMBps, double P50MBps, double P95MBps,
-        double CpuSeconds, double PeakMB, long WrittenBytes, long WriteOps, long OtherOps, long DbCommits, bool HashOk, string? Error);
+        double CpuSeconds, double PeakMB, long WrittenBytes, long WriteOps, long OtherOps, long DbCommits, bool HashOk, string? Error,
+        double LastFirstByteMs, double FirstDoneMs, int PeakConnections);
 
     public static async Task<int> Main(string[] args)
     {
@@ -87,6 +88,9 @@ public static partial class Program
 
         var samples = new List<double>();
         var firstByteMs = -1.0;
+        var firstByteOf = new double[ids.Count];
+        var doneAt = new double[ids.Count];
+        var peakConnections = 0;
         var lastBytes = 0L;
         var lastTime = 0.0;
         var paused = pauseAt <= 0;
@@ -97,6 +101,15 @@ public static partial class Program
             var snapshots = ids.Select(id => service.GetSnapshot(id)).ToList();
             var downloaded = snapshots.Sum(s => s?.Downloaded ?? 0);
             var now = watch.Elapsed.TotalSeconds;
+            // Fairness (S7): when each download got its first byte and when each finished; the connections open at once.
+            for (var k = 0; k < snapshots.Count; k++)
+            {
+                if (firstByteOf[k] == 0 && snapshots[k]?.Downloaded > 0)
+                    firstByteOf[k] = now * 1000;
+                if (doneAt[k] == 0 && snapshots[k]?.Status == DownloadStatus.Completed)
+                    doneAt[k] = now * 1000;
+            }
+            peakConnections = Math.Max(peakConnections, snapshots.Sum(s => s?.Connections ?? 0));
             if (firstByteMs < 0 && downloaded > 0)
                 firstByteMs = now * 1000;
             if (now - lastTime >= 0.25)
@@ -159,7 +172,8 @@ public static partial class Program
             Scenario: new Uri(urls[0]).Query, Downloads: urls.Count, Bytes: bytes, Seconds: seconds, FirstByteMs: firstByteMs,
             MeanMBps: seconds > 0 ? bytes / seconds / 1e6 : 0, P50MBps: Percentile(ordered, 0.50), P95MBps: Percentile(ordered, 0.95),
             CpuSeconds: cpu, PeakMB: Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0, WrittenBytes: written,
-            WriteOps: writeOpsAfter - writeOpsBefore, OtherOps: otherOpsAfter - otherOpsBefore, DbCommits: commits, HashOk: hashOk, Error: error);
+            WriteOps: writeOpsAfter - writeOpsBefore, OtherOps: otherOpsAfter - otherOpsBefore, DbCommits: commits, HashOk: hashOk, Error: error,
+            LastFirstByteMs: firstByteOf.Max(), FirstDoneMs: doneAt.Where(v => v > 0).DefaultIfEmpty(0).Min(), PeakConnections: peakConnections);
     }
 
     private static double Percentile(List<double> ordered, double p) =>
