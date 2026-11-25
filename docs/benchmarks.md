@@ -20,6 +20,8 @@ A local server (`tools/bench/BenchServer`, loopback only) serves a file of known
 | S7 | Ten downloads from one host | Fairness and connections per host |
 | S8 | Unlimited loopback, 1 GB | Disk and CPU costs |
 
+**The schedule of S5 changed during step 2 (commit of the bench fix after `7af0a81`).** The server used to draw its faults (a `503`, where a connection is cut, a stall) from the seed and the *order* of the requests, so a client that makes one request less before them (O4 drops the one-byte probe) got every fault on another request: the same seed was not the same schedule. The faults now follow the bytes asked for: the seed of the faults (`fseed`, `-FaultSeed` of `run-bench.ps1`), the first byte of the request and how many times that first byte was asked for before (a one-byte probe has a series of its own). Every client meets the same faults at the same offsets. The `seed=7` that S5 carried was never read (the content seed `42` came first), so the old schedule was in fact seed 42 by order. Consequence: the S5 numbers of the baseline and of O1, O2 and O7 (and the S5 of step 2 before this fix) are valid only as historical data with the old schedule; S5 is measured again with three seeds (7, 11, 13), five rounds each, reported separately and as a median.
+
 Clients: Baton's engine (a real `DownloadService` with a temporary store, built from the v1.4.2 tag and from the current commit), the real
 `Baton.exe` driven by `batonctl.exe` (end to end, in an isolated copy with its own data folder and pipe), `curl`, `aria2c`, and Edge and
 Chrome (headless, standard settings, extensions off). The browsers' parallel download setting is off by default and was not changed.

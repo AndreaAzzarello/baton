@@ -130,6 +130,10 @@ internal sealed class Group(string name)
     public int Requests;
     private readonly Lock _lock = new();
     private double _next = -1;
+    private readonly ConcurrentDictionary<(long Start, bool Probe), int> _attempts = new();
+
+    /// <summary>How many requests asked for this first byte before this one (0 for the first): a retry of the same bytes is another draw.</summary>
+    public int NextAttempt(long start, bool probe) => _attempts.AddOrUpdate((start, probe), 0, (_, n) => n + 1);
 
     /// <summary>Seconds to wait before sending <paramref name="bytes"/> so that the group's total stays at <paramref name="rate"/>.</summary>
     public double Reserve(int bytes, double rate)
@@ -148,6 +152,7 @@ internal sealed class Group(string name)
     public void Clear()
     {
         Log.Clear();
+        _attempts.Clear();
         Requests = 0;
         lock (_lock)
             _next = -1;
@@ -222,9 +227,37 @@ internal sealed class Bench
         }
     }
 
+    /// <summary>The first byte a request asks for, and whether it is a one-byte request (a probe for size and ranges).</summary>
+    private static (long Start, bool Probe) RequestedStart(HttpContext ctx, long size)
+    {
+        if (RangeHeaderValue.TryParse(ctx.Request.Headers.Range.ToString(), out var range) && range.Ranges.Count == 1)
+        {
+            var item = range.Ranges.First();
+            if (item.From is { } from)
+                return (from, item.To == from);
+            if (item.To is { } suffix)
+                return (Math.Max(0, size - suffix), false);
+        }
+        return (0, false);
+    }
+
+    private static Random FaultRandom(ulong seed, long start, int attempt, bool probe)
+    {
+        var key = unchecked(seed * 0x9E3779B97F4A7C15UL ^ (ulong)start * 0xD6E8FEB86659FD93UL ^ ((ulong)attempt * 2 + (probe ? 1UL : 0UL)) * 0xA24BAED4963EE407UL);
+        key ^= key >> 33;
+        key = unchecked(key * 0xFF51AFD7ED558CCDUL);
+        key ^= key >> 33;
+        return new Random(unchecked((int)(key ^ (key >> 32))));
+    }
+
     private static async Task ServeCoreAsync(HttpContext ctx, IQueryCollection q, long size, ulong seed, Group group, Record record, int inFlight)
     {
-        var random = new Random(unchecked((int)seed * 7919 + record.N));
+        // The faults (503, where a connection is cut, stalls) belong to the bytes asked for, not to the order of the requests: the same
+        // schedule for every client, whatever the number of requests it makes before (a client that drops its one-byte probe must not
+        // move every fault to another request). The key is the seed of the faults, the first byte asked and how many times that first
+        // byte was asked for before; a one-byte probe has its own series.
+        var (start, probe) = RequestedStart(ctx, size);
+        var random = FaultRandom((ulong)Long(q, "fseed", (long)seed), start, group.NextAttempt(start, probe), probe);
 
         var maxConn = (int)Long(q, "maxconn");
         if (maxConn > 0 && inFlight > maxConn)
@@ -488,6 +521,39 @@ internal static class SelfTest
             capped.Where(r => r.StatusCode == HttpStatusCode.TooManyRequests).All(r => r.Headers.RetryAfter is not null), string.Join(',', capped.Select(r => (int)r.StatusCode)));
         var log = await client.GetFromJsonAsync<Record[]>($"{baseUrl}/log?group=cap");
         Check("log has one record per request", log?.Length == 6, $"{log?.Length}");
+
+        // Faults follow the bytes asked for, not the order: the same ranges asked in the opposite order, and with a one-byte probe
+        // in front, get the same answers (a 503 or not, a cut at the same place).
+        var starts = Enumerable.Range(1, 24).Select(i => i * 7000L).ToList();
+        async Task<Dictionary<long, string>> AskAsync(string group, IEnumerable<long> order, bool withProbe)
+        {
+            var result = new Dictionary<long, string>();
+            var query = $"size=1000000&p503=0.5&cutmean=20000&fseed=3&group={group}";
+            if (withProbe)
+                using (var probeRequest = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/f/o.bin?{query}"))
+                {
+                    probeRequest.Headers.TryAddWithoutValidation("Range", "bytes=0-0");
+                    using var probeResponse = await client.SendAsync(probeRequest);
+                }
+            foreach (var start in order)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/f/o.bin?{query}");
+                request.Headers.TryAddWithoutValidation("Range", $"bytes={start}-{start + 39999}");
+                using var response = await client.SendAsync(request);
+                var cut = false;
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    try { await response.Content.ReadAsByteArrayAsync(); } catch (HttpRequestException) { cut = true; } catch (IOException) { cut = true; }
+                }
+                result[start] = $"{(int)response.StatusCode}{(cut ? " cut" : "")}";
+            }
+            return result;
+        }
+        var forward = await AskAsync("order-a", starts, withProbe: false);
+        var backward = await AskAsync("order-b", Enumerable.Reverse(starts), withProbe: true);
+        var differing = starts.Count(s => forward[s] != backward[s]);
+        Check("faults follow the bytes asked for, not the order (or a probe in front)", differing == 0 && forward.Values.Distinct().Count() > 1,
+            $"{differing} of {starts.Count} differ; {forward.Values.Count(v => v == "503")} refused");
         return failures;
     }
 }

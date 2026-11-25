@@ -15,6 +15,7 @@ param(
   [int]$Rounds = 5,
   [int]$SizeMB = 100,
   [int]$Connections = 8,
+  [int]$FaultSeed = 7,              # S5: the seed of the faults (503, cut places, stalls); they follow the bytes asked for, the same for every client
   [switch]$Noise,
   [switch]$AllowDownloadManagers,   # measure anyway while a download manager runs (it is recorded in env.json); never for browsers
   [string]$Out,
@@ -49,7 +50,7 @@ $definitions = [ordered]@{
   s2 = @{ Query = 'total=40000000&rtt=10'; Text = 'one 40 MB/s link, no per-connection limit' }
   s3 = @{ Query = 'ranges=0&conn=10000000&rtt=20'; Text = 'no Range support, 10 MB/s' }
   s4 = @{ Query = 'conn=2000000&rtt=40&maxconn=4&retry=1'; Text = 'at most 4 simultaneous requests, 429 beyond' }
-  s5 = @{ Query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&seed=7"; Text = 'unstable: cut connections, 503, stalls'; NoBrowser = $true }
+  s5 = @{ Query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&fseed=$FaultSeed"; Text = 'unstable: cut connections, 503, stalls'; NoBrowser = $true }
   s6 = @{ Query = 'conn=2000000&rtt=40'; Text = 'paused at 30 % and started again'; PauseAt = 0.3; EngineOnly = $true }
   s8 = @{ Query = 'rtt=0'; Text = 'unlimited loopback, 1 GB: disk and CPU costs show'; SizeMB = 1024 }
   s7 = @{ Query = 'conn=2000000&rtt=40'; Text = '10 downloads from one host'; Downloads = 10; EngineOnly = $true }
