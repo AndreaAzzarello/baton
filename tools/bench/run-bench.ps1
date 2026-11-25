@@ -202,7 +202,9 @@ function Run-One([string]$scenario, [string]$client, [int]$round) {
         $file = $b.file; $r.Seconds = $b.seconds
       }
       $row.seconds = $r.Seconds; $row.cpuSeconds = $r.Cpu; $row.peakMB = $r.PeakMB
-      if ($client -eq 'curl' -and $r.Out -match '^(\S+) (\S+)$') { $row.ttfbMs = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 1000; $row.seconds = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) }
+      # curl's own times (-w) are those of its last transfer: with the retries of S5 (-C -) that is the last piece, not the download, so S5 keeps the
+      # wall time of the process and the first byte from the server's log
+      if ($client -eq 'curl' -and $scenario -ne 's5' -and $r.Out -match '^(\S+) (\S+)$') { $row.ttfbMs = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 1000; $row.seconds = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) }
       if ($r.Exit -ne 0) { $row.error = "exit $($r.Exit): $($r.Err)" }
       $row.hashOk = (Test-Path $file) -and ((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sha)
       if ($row.seconds -gt 0 -and $row.hashOk) { $row.mbps = $bytes / $row.seconds / 1e6 }
