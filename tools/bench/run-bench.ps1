@@ -16,6 +16,7 @@ param(
   [int]$SizeMB = 100,
   [int]$Connections = 8,
   [switch]$Noise,
+  [switch]$AllowDownloadManagers,   # measure anyway while a download manager runs (it is recorded in env.json); never for browsers
   [string]$Out,
   [string]$OldEngine = (Join-Path $env:LOCALAPPDATA 'Baton-bench\src-1.4.2\tools\bench\EngineBench\bin\Release\net10.0\EngineBench.exe'),
   [string]$NewEngine,
@@ -95,8 +96,8 @@ function Get-DownloadManagers {
   @($known | Where-Object { $running -contains $_.exe } | ForEach-Object { "$($_.exe) ($($_.product))" })
 }
 $downloadManagers = @(Get-DownloadManagers)
-if (($Clients | Where-Object { $_ -like 'browser-*' }) -and $downloadManagers.Count) {
-  throw "Refusing to measure a browser: download manager(s) running: $($downloadManagers -join ', '). They take the browser's downloads over; close them and run again."
+if ($downloadManagers.Count -and (($Clients | Where-Object { $_ -like 'browser-*' }) -or -not $AllowDownloadManagers)) {
+  throw "Refusing to measure: download manager(s) running: $($downloadManagers -join ', '). They take a browser's downloads over and they load the machine and the network stack, so no number measured now could be reproduced; close them and run again."
 }
 
 # --- the end-to-end client (real Baton.exe driven by batonctl) ---

@@ -37,6 +37,11 @@ The same binary measured ten times: S1 to S7 vary by at most 1.85 % between fast
 by 38 % in time and 35 % in CPU, so there a gain must reach **10 % in time or 20 % in CPU, over 20 rounds**; the byte and call counts of S8
 do not vary (0.08 %) and keep the common rule.
 
+CPU is much noisier than time: the same binary, ten rounds, varies by 25 % to 116 % between its extremes (median absolute deviation 8 % to
+23 %) in S1 to S7, and 6 % in S8. A CPU change counts only when it is larger than three times that deviation, with at least ten rounds;
+otherwise CPU is reported and does not decide. Time, bytes written, write calls and database transactions are steady and decide.
+Peak memory varies by about 2 %.
+
 An optimization is kept when it gains **at least 5 % on one metric** and **no other metric is worse by more than 3 %**. The optimizations
 that exist for correctness or for the servers' sake (O1 to O3) are kept when nothing gets worse by more than 3 %.
 
