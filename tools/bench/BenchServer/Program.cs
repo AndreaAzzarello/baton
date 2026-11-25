@@ -271,6 +271,7 @@ internal sealed class Bench
         {
             ctx.Response.StatusCode = 503;
             record.Status = 503;
+            record.From = start; // the log shows which bytes were refused (to match the retry)
             return;
         }
         if (q["auth"].ToString() is { Length: > 0 } login)

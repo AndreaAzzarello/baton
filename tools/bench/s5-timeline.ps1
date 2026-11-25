@@ -9,6 +9,7 @@ param(
   [string[]]$Clients = @('engine-old', 'engine-new', 'aria2c'),
   [int]$Runs = 3,
   [int]$SizeMB = 100,
+  [long]$FaultSeed = 7,
   [string]$Out = (Join-Path $env:LOCALAPPDATA ('Baton-bench\' + (Get-Date -Format 'yyyy-MM-dd-HHmm') + '-s5-timeline')),
   [string]$OldEngine = (Join-Path $env:LOCALAPPDATA 'Baton-bench\src-1.4.2\tools\bench\EngineBench\bin\Release\net10.0\EngineBench.exe'),
   [string]$Aria2 = (Join-Path $env:LOCALAPPDATA 'Baton-bench\tools\aria2\aria2c.exe')
@@ -32,7 +33,7 @@ $server = [Diagnostics.Process]::Start($psi)
 try {
   $http = ($server.StandardOutput.ReadLine() | ConvertFrom-Json).http
   $bytes = [long]$SizeMB * 1MB
-  $query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&seed=7"
+  $query = "conn=4000000&rtt=40&cutmean=$([long]($bytes / 6))&p503=0.05&stallp=0.3&stallms=800&fseed=$FaultSeed"
   foreach ($client in $Clients) {
     for ($run = 1; $run -le $Runs; $run++) {
       $group = "s5-$client-$run"

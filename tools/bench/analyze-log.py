@@ -1,6 +1,9 @@
 """Reads the request logs kept by s5-timeline.ps1 and says, per client, where the time goes.
 
-    python tools/bench/analyze-log.py <folder>
+    python tools/bench/analyze-log.py <folder> [--runs]
+
+--runs prints one line per run: length, cuts, 503s, and the request that ended last (the critical one: first byte asked, time to the
+first byte and total time), which is what tells a run that met a stall or a long wait from one that did not.
 
 For every request that was cut or refused (503), the wait before the client asked for the same bytes again (the next request that starts at
 the resume point), and how much of the run had fewer connections open than the client wanted.
@@ -20,6 +23,7 @@ def load(path):
 
 def main():
     folder = sys.argv[1]
+    per_run = "--runs" in sys.argv
     by_client = {}
     for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
         name = os.path.basename(path)[:-5]          # s5-<client>-<run>
@@ -28,8 +32,15 @@ def main():
 
     for client, runs in by_client.items():
         gaps_cut, gaps_503, spans, cuts, refused, requests, stalls = [], [], [], 0, 0, 0, 0
-        for log in runs:
+        for number, log in enumerate(runs, 1):
             log = sorted(log, key=lambda e: e["startMs"])
+            if per_run:
+                t0 = log[0]["startMs"]
+                last = max(log, key=lambda e: e["endMs"])
+                first_byte = last["firstByteMs"] - last["startMs"] if last["firstByteMs"] >= 0 else -1
+                print(f"  run {number:2}: {(last['endMs'] - t0) / 1000:5.2f} s  {sum(1 for e in log if e['cut'])} cuts  "
+                      f"{sum(1 for e in log if e['status'] == 503)} x 503  last request from {last['from']}, "
+                      f"first byte after {first_byte:5.0f} ms, took {last['endMs'] - last['startMs']:5.0f} ms")
             requests += len(log)
             spans.append((max(e["endMs"] for e in log) - min(e["startMs"] for e in log)) / 1000)
             for e in log:
