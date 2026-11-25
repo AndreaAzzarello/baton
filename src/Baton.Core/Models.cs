@@ -193,14 +193,6 @@ public sealed class EngineOptions
     /// </summary>
     public TimeSpan ProbeHoldLimit { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>
-    /// A large HTTP download starts with <see cref="RampStart"/> connections and climbs to <see cref="MaxConnections"/> (the user's number is
-    /// the most it uses): see <see cref="Net.ConnectionRamp"/>. Off: all connections at once, as before 1.5.
-    /// </summary>
-    public bool AdaptiveConnections { get; set; } = true;
-    public int RampStart { get; set; } = 4;
-    public long RampMinSize { get; set; } = 16L * 1024 * 1024;
-
     /// <summary>Shared by all jobs: caps the connections held open to one server. Null: no cap (single jobs, tests).</summary>
     public Net.ConnectionBudget? Budget { get; set; }
 

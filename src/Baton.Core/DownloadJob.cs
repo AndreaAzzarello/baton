@@ -36,14 +36,6 @@ public sealed class DownloadJob : IDownloadJob
     private SegmentScheduler? _scheduler;
     private FileStream? _file;
 
-    // Adaptive number of connections (O5): the workers whose index is not below the target wait, holding neither a permit nor a range.
-    private ConnectionRamp? _ramp;
-    private int _target = int.MaxValue;
-    private TaskCompletionSource _turnChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private volatile bool _noMoreWork;
-    private long[] _workerBytes = [];
-    private int[] _delivering = [];
-
     public DownloadJob(
         DownloadRecord record,
         HttpClient http,
@@ -194,22 +186,13 @@ public sealed class DownloadJob : IDownloadJob
             }
 
             var connections = Record.SupportsRanges ? Math.Max(1, _options.MaxConnections) : 1;
-            _workerBytes = new long[connections];
-            _delivering = new int[connections];
-            // Large HTTP downloads with several connections start with a few and climb to the user's number (never above it).
-            _ramp = _options.AdaptiveConnections && connections > _options.RampStart && Record.SupportsRanges && _transport.OpensProbe
-                    && Record.TotalSize is { } rampSize && rampSize >= _options.RampMinSize
-                ? new ConnectionRamp(connections, _options.RampStart)
-                : null;
-            SetTarget(_ramp?.Target ?? int.MaxValue);
             var checkpoints = CheckpointLoopAsync(jobCts.Token);
-            var rampLoop = _ramp is null ? Task.CompletedTask : RampLoopAsync(jobCts.Token);
             try
             {
                 while (true)
                 {
                     var before = BytesDownloaded;
-                    var workers = Enumerable.Range(0, connections).Select(index => WorkerAsync(jobCts, index)).ToArray();
+                    var workers = Enumerable.Range(0, connections).Select(_ => WorkerAsync(jobCts)).ToArray();
                     try
                     {
                         await Task.WhenAll(workers);
@@ -226,15 +209,11 @@ public sealed class DownloadJob : IDownloadJob
                         throw new DownloadFailedException(Strings.ErrorAllConnectionsRefused);
                     // Retired connections can leave a range nobody picked up: finish it on one connection.
                     connections = 1;
-                    _ramp = null;
-                    _noMoreWork = false;
-                    SetTarget(int.MaxValue);
                 }
             }
             finally
             {
                 jobCts.Cancel();
-                await rampLoop.ContinueWith(_ => { }, TaskScheduler.Default);
                 await checkpoints.ContinueWith(_ => { }, TaskScheduler.Default);
                 await CheckpointAsync();
             }
@@ -282,33 +261,21 @@ public sealed class DownloadJob : IDownloadJob
             File.Delete(part);
     }
 
-    private async Task WorkerAsync(CancellationTokenSource jobCts, int index)
+    private async Task WorkerAsync(CancellationTokenSource jobCts)
     {
         var ct = jobCts.Token;
-        var slot = new ConnectionSlot(_options.Budget, ConnectionBudget.KeyOf(Record.Url), this) { Index = index };
-        var lentChecked = false;
+        var slot = new ConnectionSlot(_options.Budget, ConnectionBudget.KeyOf(Record.Url), this);
+        // The first worker to start takes the probe's permit and, with it, the first range (it reads the probe's answer).
+        if (Interlocked.Exchange(ref _probePermit, null) is { } lent)
+            slot.Lend(lent);
         try
         {
             while (true)
             {
-                // A worker the target does not want yet holds nothing (not even the probe's permit) until it is wanted.
-                if (!await WaitForTurnAsync(index, ct))
-                    break;
-                // The first worker to start takes the probe's permit and, with it, the first range (it reads the probe's answer).
-                if (!lentChecked)
-                {
-                    lentChecked = true;
-                    if (Interlocked.Exchange(ref _probePermit, null) is { } lent)
-                        slot.Lend(lent);
-                }
                 // The permit comes before the range: a connection that waits for one holds nothing.
                 await slot.AcquireAsync(ct);
                 if (_scheduler!.Acquire() is not { } segment)
-                {
-                    _noMoreWork = true;
-                    SignalTurn();
                     break;
-                }
                 Interlocked.Increment(ref _connections);
                 try
                 {
@@ -367,9 +334,6 @@ public sealed class DownloadJob : IDownloadJob
 
         public bool CutMidBody { get; set; }
 
-        /// <summary>The position of this worker among the job's workers (the adaptive target counts from 0).</summary>
-        public int Index { get; init; }
-
         /// <summary>Quick reconnections in a row; a connection that delivers enough data starts the count again.</summary>
         public int QuickReconnects { get; set; }
     }
@@ -384,9 +348,6 @@ public sealed class DownloadJob : IDownloadJob
             {
                 if (await TransferAsync(segment, slot, ct))
                 {
-                    // The target went down: this connection is not wanted any more, its range goes back to the others.
-                    if (slot.Index >= Volatile.Read(ref _target))
-                        throw new RetireConnectionException();
                     // Over its share while another download waits: the permit goes to it, a new one is taken in turn.
                     // The range stays this connection's meanwhile and goes on where it stopped.
                     slot.Release();
@@ -395,9 +356,6 @@ public sealed class DownloadJob : IDownloadJob
             }
             catch (Exception ex) when ((IsTransient(ex) || IsExtraLoginRefused(ex)) && !ct.IsCancellationRequested)
             {
-                // A connection the climb added was refused before it delivered anything: the climb ends and it is not tried again.
-                if (RetireRefusedAddition(slot, ex))
-                    throw new RetireConnectionException();
                 if (_scheduler.PositionOf(segment) > before)
                     failures = 0;
                 if (slot.ConnectionBytes >= _options.QuickReconnectResetBytes)
@@ -461,19 +419,6 @@ public sealed class DownloadJob : IDownloadJob
 
     private TimeSpan QuickReconnectDelay() =>
         _options.QuickReconnectDelay * (0.75 + 0.5 * (_options.RetryRandom ?? Random.Shared).NextDouble());
-
-    private bool RetireRefusedAddition(ConnectionSlot slot, Exception ex)
-    {
-        if (_ramp is not { } ramp || slot.Index < ramp.Start || slot.ConnectionBytes > 0
-            || ex is not (HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable } or ServerBusyException))
-            return false;
-        if (!ramp.Done)
-        {
-            ramp.Refused(_delivering.Count(d => d != 0));
-            SetTarget(ramp.Target);
-        }
-        return slot.Index >= ramp.Target;
-    }
 
     private bool IsServerBusy(Exception ex) =>
         ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable }
@@ -586,12 +531,6 @@ public sealed class DownloadJob : IDownloadJob
                     _scheduler.Advance(segment, usable);
                     Interlocked.Add(ref _downloaded, usable);
                     slot.ConnectionBytes += usable;
-                    if (slot.Index < _workerBytes.Length)
-                    {
-                        Interlocked.Add(ref _workerBytes[slot.Index], usable);
-                        if (slot.ConnectionBytes == usable)
-                            Volatile.Write(ref _delivering[slot.Index], 1);
-                    }
                 }
 
                 // Either the range is done or another connection took over its tail.
@@ -603,7 +542,7 @@ public sealed class DownloadJob : IDownloadJob
                 if (sinceYieldCheck >= YieldCheckBytes && Record.SupportsRanges && segment.HasKnownEnd)
                 {
                     sinceYieldCheck = 0;
-                    if (slot.ShouldYield() || slot.Index >= Volatile.Read(ref _target))
+                    if (slot.ShouldYield())
                         return true;
                 }
             }
@@ -611,51 +550,7 @@ public sealed class DownloadJob : IDownloadJob
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            if (slot.Index < _delivering.Length)
-                Volatile.Write(ref _delivering[slot.Index], 0);
         }
-    }
-
-    /// <summary>Waits until the target wants this worker; false when there is no work left for it.</summary>
-    private async Task<bool> WaitForTurnAsync(int index, CancellationToken ct)
-    {
-        while (true)
-        {
-            var changed = Volatile.Read(ref _turnChanged);
-            if (index < Volatile.Read(ref _target))
-                return true;
-            if (_noMoreWork)
-                return false;
-            await changed.Task.WaitAsync(ct);
-        }
-    }
-
-    private void SetTarget(int target)
-    {
-        Volatile.Write(ref _target, target);
-        SignalTurn();
-    }
-
-    private void SignalTurn() =>
-        Interlocked.Exchange(ref _turnChanged, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-
-    /// <summary>Feeds the ramp with the counters until the climb is over and applies its target.</summary>
-    private async Task RampLoopAsync(CancellationToken ct)
-    {
-        var ramp = _ramp!;
-        var clock = Stopwatch.StartNew();
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
-        var bytes = new long[_workerBytes.Length];
-        while (!ramp.Done && await timer.WaitForNextTickAsync(ct))
-        {
-            for (var i = 0; i < bytes.Length; i++)
-                bytes[i] = Interlocked.Read(ref _workerBytes[i]);
-            ramp.Sample(clock.Elapsed.TotalSeconds, BytesDownloaded, bytes);
-            if (Volatile.Read(ref _target) != ramp.Target)
-                SetTarget(ramp.Target);
-        }
-        if (Volatile.Read(ref _target) != ramp.Target)
-            SetTarget(ramp.Target);
     }
 
     private async Task CheckpointLoopAsync(CancellationToken ct)
