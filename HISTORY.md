@@ -3,6 +3,8 @@
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-11-24
+- O7 measured (clean tree at `f6393db`): S5 4.87 s -> 4.36 s (-10.5 %), requests 14 both, S4 13.31 s both with the same 12 refusals, S2 2.72 s both. Kept.
+
 - O7, quick reconnection after a cut: when a connection is cut in the middle of a body (network error while reading, or a clean close before the range ended; never an HTTP answer), had delivered at least 256 KiB, and fewer than 3 quick reconnections came before it, the rest is asked for after about 100 ms (+-25 %) instead of the 1 s backoff. The permit goes back to the budget and a new one is taken, like any connection. A connection that delivers 1 MiB starts the count again; a 429, a 503 or a Retry-After is never touched; a cut before 256 KiB keeps the ordinary backoff. Tests (`QuickReconnectTests`): a server that always cuts after 300 KiB (three quick, then the backoff, no storm), a cut after 100 KiB (backoff), a server that cuts after 1.2 MiB (all quick, count started again). Shown red with the feature off (gaps of 350-460 ms). The test server now waits 50 ms before aborting, because the reset of an abort threw away bytes the client had not read yet and made the test depend on timing. Not measured yet (S5).
 
 - O3 measured (clean tree at `a2bcf7b`, no download manager): S7, ten downloads and a cap of 16: time 33.5 s old, 33.7 s new; at most 16 requests open at once; no 429 against a server that refuses a 17th request; connections opened 139 -> 34; last first byte 16.7 s -> 0.33 s; first completion 30.7 s -> 19.9 s. S2 2.72 s (0.97 of curl) as before. Kept.
