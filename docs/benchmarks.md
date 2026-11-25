@@ -99,3 +99,4 @@ Engine 1.4.2 secondary metrics, S1: 100.1 MB written, 6,455 write calls, 11 data
   database transactions fall by 14 % (S2) to 71 % (S7: 373 to 108) and by 33-61 % elsewhere; time (within 0.4 %), bytes written and write calls
   (at most 1.9 % fewer) are unchanged; peak memory is the same except S7 (80.6 to 82.7 MB, +2.7 %, under the 3 % line); S2 against `curl`
   stays at 0.97. CPU is noisy and was not judged. Kept.
+- **O2, Retry-After respected** (commit `89512bc`, no download manager running, S4 and S5 5 rounds, S2 10): a refusal that asks to wait is waited for (up to 120 s, longer goes back to the queue), the other backoffs vary by +-20 %. Time within 1.7 % in S4 and S5 and 0.1 % in S2 (2.72 s, 0.97 of `curl` as in the baseline), bytes written and write calls unchanged; nothing worse than 3 %. Correctness and respect for servers: kept.
