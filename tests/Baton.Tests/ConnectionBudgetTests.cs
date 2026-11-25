@@ -189,6 +189,88 @@ public sealed class ConnectionBudgetTests : IAsyncLifetime
         Assert.Equal((0, 0), budget.Snapshot(ConnectionBudget.KeyOf(slowUrl)));
     }
 
+    [Fact]
+    public async Task ShouldYield_OnlyWhenAnotherOwnerWaits_AndTheHolderIsOverItsShare()
+    {
+        var budget = new ConnectionBudget(() => 4);
+        var a = new object();
+        var b = new object();
+        var held = new List<ConnectionBudget.ConnectionPermit>();
+        for (var i = 0; i < 4; i++)
+            held.Add(await budget.AcquireAsync(Host, a, CancellationToken.None));
+        Assert.False(budget.ShouldYield(Host, a)); // nobody waits
+
+        var own = budget.AcquireAsync(Host, a, CancellationToken.None);
+        Assert.False(budget.ShouldYield(Host, a)); // only its own request waits
+
+        var other = budget.AcquireAsync(Host, b, CancellationToken.None);
+        Assert.True(budget.ShouldYield(Host, a));  // 4 held, share is 2
+        Assert.False(budget.ShouldYield(Host, b)); // holds nothing
+
+        held[0].Dispose();
+        held[1].Dispose();
+        var bPermit = await other.WaitAsync(Patience);
+        Assert.False(budget.ShouldYield(Host, a)); // down to its share
+        bPermit.Dispose();
+        (await own.WaitAsync(Patience)).Dispose();
+        held[2].Dispose();
+        held[3].Dispose();
+        Assert.Equal((0, 0), budget.Snapshot(Host));
+    }
+
+    [Fact]
+    public async Task ALateDownload_StartsWithinSeconds_WhileTwoOthersHoldTheWholeCap()
+    {
+        var budget = new ConnectionBudget(() => 16);
+        ServedFile Slow(int seed) => new() { Content = TestFileServer.RandomBytes(16 * 1024 * 1024, seed), Throttle = _ => 512 * 1024 };
+        var files = new[] { Slow(1), Slow(2), Slow(3) };
+        var jobs = files.Select((file, i) => new DownloadJob(
+            new DownloadRecord { Id = i + 1, Url = _server.Add($"late{i}.bin", file), Directory = _dir }, _http, new RateLimiter(), Options(budget, connections: 8))).ToList();
+        var key = ConnectionBudget.KeyOf(_server.BaseUrl);
+
+        var runs = new List<Task> { jobs[0].RunAsync(CancellationToken.None), jobs[1].RunAsync(CancellationToken.None) };
+        var sw = Stopwatch.StartNew();
+        while (budget.Snapshot(key).Used < 16 && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        Assert.Equal(16, budget.Snapshot(key).Used);
+
+        runs.Add(jobs[2].RunAsync(CancellationToken.None));
+        var arrived = sw.Elapsed;
+        while (jobs[2].BytesDownloaded == 0 && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        var waited = sw.Elapsed - arrived;
+
+        Assert.True(waited < TimeSpan.FromSeconds(2.5), $"the late download waited {waited} for its first byte");
+        await Task.WhenAll(runs).WaitAsync(TimeSpan.FromSeconds(60));
+        for (var i = 0; i < files.Length; i++)
+            Assert.Equal(files[i].Sha256, HashOf(Path.Combine(_dir, $"late{i}.bin")));
+        Assert.Equal((0, 0), budget.Snapshot(key));
+    }
+
+    [Fact]
+    public async Task TenDownloadsFromOneServer_AllAdvanceTogether_UnderTheDefaultCap()
+    {
+        var budget = new ConnectionBudget(() => 16);
+        var files = Enumerable.Range(0, 10).Select(i => new ServedFile
+        {
+            Content = TestFileServer.RandomBytes(8 * 1024 * 1024, 200 + i),
+            Throttle = _ => 512 * 1024,
+        }).ToList();
+        var jobs = files.Select((file, i) => new DownloadJob(
+            new DownloadRecord { Id = i + 1, Url = _server.Add($"ten16-{i}.bin", file), Directory = _dir }, _http, new RateLimiter(), Options(budget, connections: 8))).ToList();
+
+        var runs = jobs.Select(j => j.RunAsync(CancellationToken.None)).ToList();
+        var sw = Stopwatch.StartNew();
+        while (jobs.Any(j => j.BytesDownloaded == 0) && sw.Elapsed < TimeSpan.FromSeconds(6))
+            await Task.Delay(20);
+        Assert.True(jobs.All(j => j.BytesDownloaded > 0), $"after {sw.Elapsed} {jobs.Count(j => j.BytesDownloaded == 0)} of 10 had no data yet");
+
+        await Task.WhenAll(runs).WaitAsync(TimeSpan.FromSeconds(90));
+        for (var i = 0; i < files.Count; i++)
+            Assert.Equal(files[i].Sha256, HashOf(Path.Combine(_dir, $"ten16-{i}.bin")));
+        Assert.Equal((0, 0), budget.Snapshot(ConnectionBudget.KeyOf(_server.BaseUrl)));
+    }
+
     private static EngineOptions Options(ConnectionBudget budget, int connections) => new()
     {
         MaxConnections = connections,

@@ -29,6 +29,26 @@ public sealed class ConnectionBudget(Func<int> capPerHost)
             return _hosts.Values.Any(state => state.Queue.Any(w => ReferenceEquals(w.Owner, owner)));
     }
 
+    /// <summary>
+    /// True when another download waits for this server and this owner holds more than its equal share: the owner
+    /// should give a permit back at the next safe moment (the permit then goes to the one that waits).
+    /// </summary>
+    public bool ShouldYield(string host, object owner)
+    {
+        lock (_gate)
+        {
+            if (!_hosts.TryGetValue(host, out var state) || state.Queue.Count == 0)
+                return false;
+            var held = state.Held.GetValueOrDefault(owner);
+            if (held <= 1 || !state.Queue.Any(w => !ReferenceEquals(w.Owner, owner)))
+                return false;
+            var owners = new HashSet<object>(state.Held.Keys, ReferenceEqualityComparer.Instance);
+            foreach (var waiting in state.Queue)
+                owners.Add(waiting.Owner);
+            return held > Math.Max(1, Math.Max(1, capPerHost()) / owners.Count);
+        }
+    }
+
     /// <summary>Takes a permit for a server, waiting (without any timeout) while the server's cap is reached.</summary>
     public async Task<ConnectionPermit> AcquireAsync(string host, object owner, CancellationToken ct)
     {

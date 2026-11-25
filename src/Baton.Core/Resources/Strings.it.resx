@@ -1124,6 +1124,7 @@ Sì: le cartelle cambiano (i file già scaricati restano dove sono, a meno che t
   <data name="StatusPaused" xml:space="preserve"><value>In pausa</value></data>
   <data name="StatusQueued" xml:space="preserve"><value>In coda</value></data>
   <data name="StatusWaiting" xml:space="preserve"><value>In attesa</value></data>
+  <data name="StatusWaitingConnection" xml:space="preserve"><value>In attesa di una connessione libera</value></data>
   <data name="ThemeDark" xml:space="preserve"><value>Scuro</value></data>
   <data name="ThemeLight" xml:space="preserve"><value>Chiaro</value></data>
   <data name="ThemeSystem" xml:space="preserve"><value>Segui il sistema</value></data>

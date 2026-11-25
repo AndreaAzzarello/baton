@@ -299,6 +299,7 @@ S = {
  "WaitingQuota": ("Hourly quota reached: resumes around {0}", "Quota oraria raggiunta: riprende verso le {0}"),
 
  # Queues (app)
+ "StatusWaitingConnection": ("Waiting for a free connection", "In attesa di una connessione libera"),
  "StatusWaiting": ("Waiting", "In attesa"),
  "NavQueues": ("Queues", "Code"),
  "ActionQueues": ("Queues", "Code"),

@@ -1526,7 +1526,9 @@ public sealed partial class DownloadService : IAsyncDisposable
             live?.ContentType ?? r.ContentType,
             r.QueueId,
             r.RetryAtUtc,
-            r.Check?.Clone());
+            r.Check?.Clone(),
+            // Running but without any connection, because the server's connections are all used by other downloads.
+            active is not null && r.Status == DownloadStatus.Downloading && active.Job.ActiveConnections == 0 && _budget.IsWaiting(active.Job));
     }
 
     private string LocalTime(DateTime utc) =>

@@ -71,7 +71,8 @@ public sealed class DownloadItemViewModel : ObservableObject
     {
         DownloadStatus.Queued => _snapshot.Error is not null ? Strings.StatusWaiting : Strings.StatusQueued, // retry or quota: see the tooltip
         // No connection open yet (first request, or retrying after a network error).
-        DownloadStatus.Downloading => _snapshot.Connections == 0 ? Strings.StatusConnecting : Strings.StatusDownloading,
+        DownloadStatus.Downloading => _snapshot.WaitingForConnection ? Strings.StatusWaitingConnection
+            : _snapshot.Connections == 0 ? Strings.StatusConnecting : Strings.StatusDownloading,
         DownloadStatus.Paused => Strings.StatusPaused,
         DownloadStatus.Completed => _snapshot.Check switch
         {

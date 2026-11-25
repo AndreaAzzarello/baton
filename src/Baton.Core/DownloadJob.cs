@@ -250,6 +250,8 @@ public sealed class DownloadJob : IDownloadJob
         }
     }
 
+    private const long YieldCheckBytes = 256 * 1024;
+
     /// <summary>The permit of one worker: taken before a range, given back after it, and while it only waits.</summary>
     private sealed class ConnectionSlot(ConnectionBudget? budget, string host, object owner)
     {
@@ -266,6 +268,9 @@ public sealed class DownloadJob : IDownloadJob
             _permit?.Dispose();
             _permit = null;
         }
+
+        /// <summary>This connection holds more than its fair share while another download waits for the server.</summary>
+        public bool ShouldYield() => budget is not null && _permit is not null && budget.ShouldYield(host, owner);
     }
 
     private async Task DownloadSegmentAsync(SegmentState segment, ConnectionSlot slot, CancellationToken ct)
@@ -276,7 +281,13 @@ public sealed class DownloadJob : IDownloadJob
             var before = _scheduler.PositionOf(segment);
             try
             {
-                await TransferAsync(segment, ct);
+                if (await TransferAsync(segment, slot, ct))
+                {
+                    // Over its share while another download waits: the permit goes to it, a new one is taken in turn.
+                    // The range stays this connection's meanwhile and goes on where it stopped.
+                    slot.Release();
+                    await slot.AcquireAsync(ct);
+                }
             }
             catch (Exception ex) when ((IsTransient(ex) || IsExtraLoginRefused(ex)) && !ct.IsCancellationRequested)
             {
@@ -367,7 +378,8 @@ public sealed class DownloadJob : IDownloadJob
         (ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException or ServerBusyException)
         && !StorageErrors.IsPermanent(ex); // a full disk or a folder that cannot be written is not fixed by retrying
 
-    private async Task TransferAsync(SegmentState segment, CancellationToken ct)
+    /// <summary>Downloads the range; true when it stopped early to give its permit away.</summary>
+    private async Task<bool> TransferAsync(SegmentState segment, ConnectionSlot slot, CancellationToken ct)
     {
         if (!Record.SupportsRanges && _scheduler!.PositionOf(segment) > 0)
         {
@@ -379,6 +391,7 @@ public sealed class DownloadJob : IDownloadJob
 
         var offset = _scheduler!.PositionOf(segment);
         var end = Record.SupportsRanges ? _scheduler.EndOf(segment) : -1;
+        var sinceYieldCheck = 0L;
         await using var body = await _transport.OpenAsync(Record, offset, end, ct);
         var buffer = ArrayPool<byte>.Shared.Rent(_options.BufferSize);
         try
@@ -404,7 +417,7 @@ public sealed class DownloadJob : IDownloadJob
                     if (segment.HasKnownEnd)
                         throw new IOException(Strings.ErrorClosedEarly);
                     _scheduler.CloseOpenEnd(segment);
-                    return;
+                    return false;
                 }
 
                 var usable = _scheduler.Clamp(segment, offset, read);
@@ -419,7 +432,16 @@ public sealed class DownloadJob : IDownloadJob
 
                 // Either the range is done or another connection took over its tail.
                 if (usable < read || _scheduler.IsComplete(segment))
-                    return;
+                    return false;
+
+                // Only a range that can resume from its position may stop early.
+                sinceYieldCheck += usable;
+                if (sinceYieldCheck >= YieldCheckBytes && Record.SupportsRanges && segment.HasKnownEnd)
+                {
+                    sinceYieldCheck = 0;
+                    if (slot.ShouldYield())
+                        return true;
+                }
             }
         }
         finally

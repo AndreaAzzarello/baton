@@ -161,7 +161,8 @@ public sealed record DownloadSnapshot(
     string? ContentType = null,
     long? QueueId = null,
     DateTime? RetryAtUtc = null,
-    PostCheck? Check = null);
+    PostCheck? Check = null,
+    bool WaitingForConnection = false);
 
 /// <summary>A byte range for the progress view; <see cref="Active"/> when a connection is downloading it right now.</summary>
 public sealed record SegmentView(long Start, long End, long Written, bool Active);
