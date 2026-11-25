@@ -1574,6 +1574,8 @@ public sealed partial class DownloadService : IAsyncDisposable
             ReadTimeout = _customEngine ? _engineTemplate.ReadTimeout : _network.Timeout,
             MaxRetries = _engineTemplate.MaxRetries,
             RetryBaseDelay = _engineTemplate.RetryBaseDelay,
+            MaxRetryAfterWait = _engineTemplate.MaxRetryAfterWait,
+            RetryRandom = _engineTemplate.RetryRandom,
             CheckpointInterval = _engineTemplate.CheckpointInterval,
             // A test engine saves at its own pace; the real one every 5 s, or sooner after 64 MB (never less than 2 s apart).
             ProgressSaveInterval = _customEngine ? _engineTemplate.ProgressSaveInterval : TimeSpan.FromSeconds(5),
@@ -1594,6 +1596,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         string? error = null;
         LoginRequest? login = null;
         DuplicateMatch? duplicate = null;
+        TimeSpan? retryLater = null;
         try
         {
             await active.Job.RunAsync(active.Cts.Token);
@@ -1615,6 +1618,14 @@ public sealed partial class DownloadService : IAsyncDisposable
         {
             final = DownloadStatus.Failed;
             error = string.Format(CultureInfo.CurrentCulture, Strings.CertificateRejected, ex.Host);
+        }
+        catch (RetryLaterException ex)
+        {
+            // The server asked to come back later than waiting in place makes sense: back to the queue until then,
+            // for every download (a manual one too); the connection and the slot are free meanwhile.
+            final = DownloadStatus.Queued;
+            retryLater = ex.Wait;
+            error = ex.InnerException?.Message ?? ex.Message;
         }
         catch (DuplicateFoundException ex)
         {
@@ -1660,7 +1671,12 @@ public sealed partial class DownloadService : IAsyncDisposable
                     // Marked by the last checkpoint, but the download did not end completed: no check will run.
                     record.Check.Pending = false;
                 }
-                if (final == DownloadStatus.Failed && active.FromQueue && queue is not null && record.Failures < queue.RetryCount)
+                if (retryLater is { } later)
+                {
+                    record.Failures++;
+                    record.RetryAtUtc = now + (later > RetryAfterHeader.Limit ? RetryAfterHeader.Limit : later);
+                }
+                else if (final == DownloadStatus.Failed && active.FromQueue && queue is not null && record.Failures < queue.RetryCount)
                 {
                     // The queue tries again later instead of giving up.
                     record.Failures++;

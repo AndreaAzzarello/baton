@@ -93,8 +93,12 @@ internal static class HttpErrors
             var challenge = response.Headers.ProxyAuthenticate.FirstOrDefault();
             return new Net.AuthenticationRequiredException(target, true, challenge?.Scheme ?? "Basic", RealmOf(challenge));
         }
+        if (Net.RetryAfterHeader.IsBusy(response.StatusCode))
+            return new Net.HttpBusyException(MessageOf(response.StatusCode), response.StatusCode, Net.RetryAfterHeader.Parse(response, DateTimeOffset.UtcNow));
         return FromStatus(response.StatusCode);
     }
+
+    private static string MessageOf(HttpStatusCode status) => $"The server responded {(int)status} {status}.";
 
     private static string? RealmOf(System.Net.Http.Headers.AuthenticationHeaderValue? challenge)
     {
@@ -109,7 +113,7 @@ internal static class HttpErrors
 
     public static Exception FromStatus(HttpStatusCode status)
     {
-        var message = $"The server responded {(int)status} {status}.";
+        var message = MessageOf(status);
         return IsTransient(status)
             ? new HttpRequestException(message, null, status)
             : new DownloadFailedException(message);

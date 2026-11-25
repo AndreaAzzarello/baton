@@ -60,23 +60,8 @@ public sealed class HostThrottle(double requestsPerSecond)
         }
     }
 
-    /// <summary>
-    /// How long a 429 or 503 response asks to wait (Retry-After in seconds or as a date); null when it does not say.
-    /// </summary>
-    public static TimeSpan? RetryAfter(HttpResponseMessage response, DateTimeOffset now)
-    {
-        var header = response.Headers.RetryAfter;
-        if (header?.Delta is { } delta)
-            return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
-        if (header?.Date is { } date)
-            return date > now ? date - now : TimeSpan.Zero;
-        // Some servers send a value the typed header cannot parse (e.g. "1.5").
-        // "1e300" or "Infinity" would overflow a TimeSpan: anything beyond a day is simply "a day".
-        if (response.Headers.TryGetValues("Retry-After", out var raw)
-            && double.TryParse(raw.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds >= 0)
-            return double.IsFinite(seconds) && seconds < 86_400 ? TimeSpan.FromSeconds(seconds) : TimeSpan.FromDays(1);
-        return null;
-    }
+    /// <summary>How long a 429 or 503 response asks to wait; null when it does not say. See <see cref="Net.RetryAfterHeader"/>.</summary>
+    public static TimeSpan? RetryAfter(HttpResponseMessage response, DateTimeOffset now) => Net.RetryAfterHeader.Parse(response, now);
 
     public static bool IsBusy(HttpStatusCode status) => status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
 }

@@ -174,6 +174,11 @@ public sealed class EngineOptions
     public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public int MaxRetries { get; set; } = 6;
     public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromSeconds(1);
+    /// <summary>A Retry-After up to this long is waited in place; a longer one sends the download back to the queue until then.</summary>
+    public TimeSpan MaxRetryAfterWait { get; set; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Source of the +-20 % jitter of the retry delays; null: shared random. Tests give a seeded one.</summary>
+    public Random? RetryRandom { get; set; }
     /// <summary>How often a job looks at whether its progress is due to be saved (and, for a media job, how often it saves).</summary>
     public TimeSpan CheckpointInterval { get; set; } = TimeSpan.FromSeconds(1);
 

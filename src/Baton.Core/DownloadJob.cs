@@ -261,13 +261,21 @@ public sealed class DownloadJob : IDownloadJob
                 if (!othersActive && !IsTransient(ex))
                     throw; // the only connection was refused its login: the user is asked for one
                 var limit = othersActive && IsServerBusy(ex) ? 2 : _options.MaxRetries;
+                var asked = RetryAfterOf(ex);
+                if (asked > _options.MaxRetryAfterWait)
+                {
+                    // Too long to wait here: this connection leaves, or, when it is the last one, the download goes back to the queue.
+                    if (othersActive)
+                        throw new RetireConnectionException();
+                    throw new RetryLaterException(asked.Value, ex);
+                }
                 if (++failures > limit)
                 {
                     if (othersActive)
                         throw new RetireConnectionException();
                     throw new DownloadFailedException(string.Format(CultureInfo.CurrentCulture, Strings.ErrorGivingUp, limit, ex.Message), ex);
                 }
-                await Task.Delay(RetryDelay(failures), ct);
+                await Task.Delay(RetryDelay(failures, asked), ct);
             }
         }
     }
@@ -296,12 +304,26 @@ public sealed class DownloadJob : IDownloadJob
             }
             catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested && failures <= _options.MaxRetries)
             {
-                await Task.Delay(RetryDelay(failures), ct);
+                var asked = RetryAfterOf(ex);
+                if (asked > _options.MaxRetryAfterWait)
+                    throw new RetryLaterException(asked.Value, ex);
+                await Task.Delay(RetryDelay(failures, asked), ct);
             }
         }
     }
 
-    private TimeSpan RetryDelay(int failures) => _options.RetryBaseDelay * Math.Pow(2, Math.Min(failures - 1, 5));
+    private static TimeSpan? RetryAfterOf(Exception ex) => ex is HttpBusyException busy ? busy.RetryAfter : null;
+
+    /// <summary>
+    /// What the server asked (Retry-After) is respected as it is, never shortened; without it the delay doubles at each
+    /// failure and varies by +-20 %, so that many downloads refused together do not all come back at the same moment.
+    /// </summary>
+    private TimeSpan RetryDelay(int failures, TimeSpan? asked) =>
+        asked ?? BackoffDelay(_options.RetryBaseDelay, failures, _options.RetryRandom ?? Random.Shared);
+
+    /// <summary>The delay doubles at each failure (up to 32 times the base) and varies by +-20 %.</summary>
+    public static TimeSpan BackoffDelay(TimeSpan baseDelay, int failures, Random random) =>
+        baseDelay * Math.Pow(2, Math.Min(failures - 1, 5)) * (0.8 + 0.4 * random.NextDouble());
 
     private static bool IsTransient(Exception ex) =>
         // Cancellation not requested by the caller means an internal timeout (e.g. connect timeout).
