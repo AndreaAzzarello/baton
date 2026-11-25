@@ -19,6 +19,9 @@ A local server (`tools/bench/BenchServer`, loopback only) serves a file of known
 | S6 | Paused at 30 % and started again | Bytes downloaded twice |
 | S7 | Ten downloads from one host | Fairness and connections per host |
 | S8 | Unlimited loopback, 1 GB | Disk and CPU costs |
+| S1r | S1 with a simulated slow start (`ramp=300`: a new connection goes from 10 % to its limit in about 300 ms) | What the real network does to connections added late |
+| S9 | One 16 MB/s link, 4 MB/s per connection, the total halves above 4 open requests (`penalty=4`) | **Capacity test**: a policy that can see the drop and go back to 4 wins by construction (as several connections win S1); it shows the policy can do it, not that real servers behave so |
+| S9r | S9 with the slow start | The same, with the cost of adding connections |
 
 **The schedule of S5 changed during step 2 (commit of the bench fix after `7af0a81`).** The server used to draw its faults (a `503`, where a connection is cut, a stall) from the seed and the *order* of the requests, so a client that makes one request less before them (O4 drops the one-byte probe) got every fault on another request: the same seed was not the same schedule. The faults now follow the bytes asked for: the seed of the faults (`fseed`, `-FaultSeed` of `run-bench.ps1`), the first byte of the request and how many times that first byte was asked for before (a one-byte probe has a series of its own). Every client meets the same faults at the same offsets. The `seed=7` that S5 carried was never read (the content seed `42` came first), so the old schedule was in fact seed 42 by order. Consequence: the S5 numbers of the baseline and of O1, O2 and O7 (and the S5 of step 2 before this fix) are valid only as historical data with the old schedule; S5 is measured again with three seeds (7, 11, 13), five rounds each, reported separately and as a median.
 

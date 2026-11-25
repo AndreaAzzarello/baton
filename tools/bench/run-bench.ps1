@@ -47,6 +47,9 @@ $serverMask = if ($cores -ge 4) { $all - $clientMask } else { $all }
 $bytes = [long]$SizeMB * 1MB
 $definitions = [ordered]@{
   s1 = @{ Query = 'conn=2000000&rtt=40'; Text = 'every connection limited to 2 MB/s, 40 ms RTT' }
+  s1r = @{ Query = 'conn=2000000&rtt=40&ramp=300'; Text = 'S1 with a simulated slow start: a new connection goes from 10 % to its limit in 300 ms' }
+  s9 = @{ Query = 'total=16000000&conn=4000000&rtt=40&penalty=4'; Text = 'more than 4 open requests halve the total (16 -> 8 MB/s): a capacity test, won by construction by an adaptive policy'; EngineOnly = $true }
+  s9r = @{ Query = 'total=16000000&conn=4000000&rtt=40&penalty=4&ramp=300'; Text = 'S9 with the simulated slow start'; EngineOnly = $true }
   s2 = @{ Query = 'total=40000000&rtt=10'; Text = 'one 40 MB/s link, no per-connection limit' }
   s3 = @{ Query = 'ranges=0&conn=10000000&rtt=20'; Text = 'no Range support, 10 MB/s' }
   s4 = @{ Query = 'conn=2000000&rtt=40&maxconn=4&retry=1'; Text = 'at most 4 simultaneous requests, 429 beyond' }

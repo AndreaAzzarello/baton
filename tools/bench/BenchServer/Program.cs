@@ -23,7 +23,7 @@ namespace Baton.Bench;
 /// The benchmark's local server. One process serves every scenario: the scenario is in the query of the address, so a runner picks it per
 /// download. Listens on 127.0.0.1 only, HTTP/1.1 only (the comparison is about connections, not protocols).
 ///   GET /f/{name}?size=BYTES[&amp;seed=N&amp;conn=BPS&amp;total=BPS&amp;rtt=MS&amp;ranges=0|1&amp;maxconn=N&amp;retry=S&amp;cutmean=BYTES&amp;p503=0..1
-///                   &amp;stallp=0..1&amp;stallms=MS&amp;redirect=N&amp;auth=user:pass&amp;group=NAME]
+///                   &amp;stallp=0..1&amp;stallms=MS&amp;ramp=MS&amp;penalty=N&amp;redirect=N&amp;auth=user:pass&amp;group=NAME]
 ///   GET /sha?size=BYTES[&amp;seed=N]   SHA-256 of the stream, cached      GET /log?group=NAME   one record per request (JSON)
 ///   GET /reset?group=NAME        clears the log and the counters         GET /ping
 /// The content is a counter-based pseudo-random stream: any range of it is computed on demand, so a 1 GB file costs no memory or disk.
@@ -168,14 +168,36 @@ internal static class Pacing
     public static double Now() => Stopwatch.GetElapsedTime(Start).TotalSeconds;
 }
 
-/// <summary>A pacing clock for one connection.</summary>
-internal sealed class ConnectionClock(double rate)
+/// <summary>
+/// A pacing clock for one request. With a ramp, the speed of a TCP connection starts at 10 % of the limit and grows to the limit in
+/// <paramref name="ramp"/> seconds counted from the first use of the connection (a simulated slow start: loopback has none, a real
+/// network has one for every new connection; a connection that is reused keeps what it reached).
+/// </summary>
+internal sealed class ConnectionClock(double rate, double ramp = 0, double connectionStart = 0)
 {
     private double _next = Pacing.Now();
+    private readonly double _origin = ramp > 0 ? Bytes(Math.Max(0, Pacing.Now() - connectionStart), rate, ramp) : 0;
+    private double _sent;
+
+    /// <summary>Bytes a connection could have sent <paramref name="tau"/> seconds after its first use: the speed grows from 10 % to 100 % over the ramp.</summary>
+    private static double Bytes(double tau, double rate, double ramp) =>
+        tau < ramp ? rate * (0.1 * tau + 0.45 * tau * tau / ramp) : rate * (0.55 * ramp + (tau - ramp));
+
+    /// <summary>The inverse of <see cref="Bytes"/>: when (after the first use) the connection has sent <paramref name="bytes"/>.</summary>
+    private static double Time(double bytes, double rate, double ramp) =>
+        bytes < rate * 0.55 * ramp
+            ? (-0.1 + Math.Sqrt(0.01 + 1.8 * bytes / (rate * ramp))) / (0.9 / ramp)
+            : ramp + (bytes - rate * 0.55 * ramp) / rate;
 
     public double Reserve(int bytes)
     {
         var now = Pacing.Now();
+        if (ramp > 0)
+        {
+            // An absolute schedule: the curve is followed exactly, whatever the size of the pieces.
+            _sent += bytes;
+            return Math.Max(0, connectionStart + Time(_origin + _sent, rate, ramp) - now);
+        }
         var start = Math.Max(_next, now - Pacing.MaxBurst);
         _next = start + bytes / rate;
         return Math.Max(0, start - now);
@@ -185,6 +207,8 @@ internal sealed class ConnectionClock(double rate)
 internal sealed class Bench
 {
     private readonly ConcurrentDictionary<string, Group> _groups = new();
+    /// <summary>When every TCP connection was first used (seconds), for the simulated slow start (<c>ramp</c>).</summary>
+    private static readonly ConcurrentDictionary<string, double> ConnectionStarts = new();
     private readonly ConcurrentDictionary<(long Size, ulong Seed), string> _hashes = new();
 
     private Group GroupOf(string? name) => _groups.GetOrAdd(string.IsNullOrEmpty(name) ? "default" : name, n => new Group(n));
@@ -342,7 +366,11 @@ internal sealed class Bench
 
         var connRate = Double(q, "conn");
         var totalRate = Double(q, "total");
-        var clock = connRate > 0 ? new ConnectionClock(connRate) : null;
+        var ramp = Long(q, "ramp") / 1000.0;
+        var connectionStart = ramp > 0 ? ConnectionStarts.GetOrAdd(ctx.Connection.Id, _ => Pacing.Now()) : 0;
+        var clock = connRate > 0 ? new ConnectionClock(connRate, ramp, connectionStart) : null;
+        // penalty=N: a server (or a CDN) that slows the whole client down when it has more than N requests open: the total is halved.
+        var penalty = Long(q, "penalty");
         var cutMean = Long(q, "cutmean");
         var cutAt = cutMean > 0 ? (long)(cutMean * (0.5 + random.NextDouble())) : -1;
         var stallP = Double(q, "stallp");
@@ -355,7 +383,7 @@ internal sealed class Bench
             while (sent < length)
             {
                 var n = (int)Math.Min(chunk, length - sent);
-                var wait = Math.Max(clock?.Reserve(n) ?? 0, totalRate > 0 ? group.Reserve(n, totalRate) : 0);
+                var wait = Math.Max(clock?.Reserve(n) ?? 0, totalRate > 0 ? group.Reserve(n, penalty > 0 && group.InFlight > penalty ? totalRate / 2 : totalRate) : 0);
                 if (wait > 0.0005)
                     await Task.Delay(TimeSpan.FromSeconds(wait), ctx.RequestAborted);
                 if (stallP > 0 && stallMs > 0 && random.NextDouble() < stallP / Math.Max(1, length / chunk))
@@ -555,6 +583,29 @@ internal static class SelfTest
         var differing = starts.Count(s => forward[s] != backward[s]);
         Check("faults follow the bytes asked for, not the order (or a probe in front)", differing == 0 && forward.Values.Distinct().Count() > 1,
             $"{differing} of {starts.Count} differ; {forward.Values.Count(v => v == "503")} refused");
+
+        // Simulated slow start: a new connection starts at 10 % of its limit and reaches it in about 300 ms, so the same bytes take longer.
+        async Task<double> TimeAsync(string query)
+        {
+            using var fresh = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.Zero });
+            var clock = Stopwatch.StartNew();
+            await fresh.GetByteArrayAsync($"{baseUrl}/f/r.bin?size=400000&conn=1000000&{query}");
+            return clock.Elapsed.TotalSeconds;
+        }
+        var plain = await TimeAsync("group=ramp-a");
+        var ramped = await TimeAsync("ramp=300&group=ramp-b");
+        Check("ramp: a new connection is slower at first (400 kB at 1 MB/s: 0.40 s plain, about 0.53 s with a 300 ms ramp)", ramped > plain + 0.08, $"plain {plain:N2} s, ramp {ramped:N2} s");
+
+        // Penalty: more than N requests open at once halve the total rate.
+        async Task<double> ParallelAsync(string query, int count)
+        {
+            var clock = Stopwatch.StartNew();
+            await Task.WhenAll(Enumerable.Range(0, count).Select(_ => client.GetByteArrayAsync($"{baseUrl}/f/p.bin?size=1000000&conn=2000000&total=6000000&{query}")));
+            return clock.Elapsed.TotalSeconds;
+        }
+        var unpenalized = await ParallelAsync("penalty=8&group=pen-a", 6);
+        var penalized = await ParallelAsync("penalty=4&group=pen-b", 6);
+        Check("penalty: 6 requests above a limit of 4 take about twice as long as under a limit of 8", penalized > unpenalized * 1.5, $"{unpenalized:N2} s against {penalized:N2} s");
         return failures;
     }
 }
