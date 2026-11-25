@@ -30,7 +30,7 @@ public sealed class ConnectionBudget(Func<int> capPerHost)
     }
 
     /// <summary>
-    /// True when another download waits for this server and this owner holds more than its equal share: the owner
+    /// True when another download waits for this server below its equal share and this owner holds more than its share: the owner
     /// should give a permit back at the next safe moment (the permit then goes to the one that waits).
     /// </summary>
     public bool ShouldYield(string host, object owner)
@@ -40,12 +40,15 @@ public sealed class ConnectionBudget(Func<int> capPerHost)
             if (!_hosts.TryGetValue(host, out var state) || state.Queue.Count == 0)
                 return false;
             var held = state.Held.GetValueOrDefault(owner);
-            if (held <= 1 || !state.Queue.Any(w => !ReferenceEquals(w.Owner, owner)))
+            if (held <= 1)
                 return false;
             var owners = new HashSet<object>(state.Held.Keys, ReferenceEqualityComparer.Instance);
             foreach (var waiting in state.Queue)
                 owners.Add(waiting.Owner);
-            return held > Math.Max(1, Math.Max(1, capPerHost()) / owners.Count);
+            var share = Math.Max(1, Math.Max(1, capPerHost()) / owners.Count);
+            // Only for an owner that waits below its share: one that already has its share and merely wants more does not
+            // make the others restart their connections for nothing.
+            return held > share && state.Queue.Any(w => !ReferenceEquals(w.Owner, owner) && state.Held.GetValueOrDefault(w.Owner) < share);
         }
     }
 

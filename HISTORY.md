@@ -3,6 +3,8 @@
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-11-24
+- O3 corrected after a first measurement of S7 (10 downloads, cap 16): fairness was perfect (the last download got its first byte after 0.33 s instead of 16.7 s) but a connection yielded its permit every 256 KiB whenever anyone waited, so 2552 connections were opened instead of 132 and the time grew by 31 %. A permit is now given back only when a waiting download is below its equal share and the yielding one is above it (`ShouldYield`), so with ten downloads and a cap of 16 nobody restarts a connection for nothing. Test: waiters that hold their share do not make the holder yield.
+
 - O3, fair redistribution and visible state: a connection over its equal share of a server, while another download waits for it, stops at the next 256 KiB, gives its permit back and takes a new one in turn (`ConnectionBudget.ShouldYield`; the range stays its own and goes on where it stopped, only ranges with a known end). Test shown red first: with the cap at 16 and two downloads holding 8 connections each, a third waited 4.65 s for its first byte (it had to wait for a first range to end); green below 2.5 s, hashes equal, no permit left. Ten downloads from one server under a cap of 16 all get data within 6 s. A download running with no connection because the others use them all now says "Waiting for a free connection" (`DownloadSnapshot.WaitingForConnection`). Measurement of S7 and S2 still to do.
 
 - 1.5 "Speed and launch" started: a single release 1.5.0 (the "AI" stage of the roadmap moves to 1.6). Step 0 takes four fixes from 1.4.3, one commit each, a test shown red then green.

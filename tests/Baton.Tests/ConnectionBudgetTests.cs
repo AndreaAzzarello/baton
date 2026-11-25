@@ -219,6 +219,25 @@ public sealed class ConnectionBudgetTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ShouldYield_IsFalse_WhenTheWaitingOwnerAlreadyHasItsShare()
+    {
+        // Ten downloads, cap 16: share 1. Everyone holds one or two and wants more: nobody has to give anything back.
+        var budget = new ConnectionBudget(() => 16);
+        var owners = Enumerable.Range(0, 10).Select(_ => new object()).ToList();
+        var held = new List<ConnectionBudget.ConnectionPermit>();
+        foreach (var o in owners)
+            held.Add(await budget.AcquireAsync(Host, o, CancellationToken.None));
+        for (var i = 0; i < 6; i++)
+            held.Add(await budget.AcquireAsync(Host, owners[0], CancellationToken.None)); // owner 0 holds 7
+        var more = owners.Skip(1).Select(o => budget.AcquireAsync(Host, o, CancellationToken.None)).ToList();
+        Assert.False(budget.ShouldYield(Host, owners[0])); // the waiters hold their share (1)
+        foreach (var p in held)
+            p.Dispose();
+        foreach (var t in more)
+            (await t.WaitAsync(Patience)).Dispose();
+    }
+
+    [Fact]
     public async Task ALateDownload_StartsWithinSeconds_WhileTwoOthersHoldTheWholeCap()
     {
         var budget = new ConnectionBudget(() => 16);
