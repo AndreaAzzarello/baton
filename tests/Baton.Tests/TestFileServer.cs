@@ -65,7 +65,7 @@ public sealed class ServedFile
 }
 
 public sealed record LoggedRequest(string Path, long? From, long? To, bool HasIfRange, string Host = "", string Cookie = "", string Authorization = "",
-    string Method = "GET", string Referer = "");
+    string Method = "GET", string Referer = "", DateTime At = default);
 
 /// <summary>Local HTTP server with single-range, If-Range, throttling and fault injection.</summary>
 public sealed class TestFileServer : IAsyncDisposable
@@ -121,7 +121,7 @@ public sealed class TestFileServer : IAsyncDisposable
             requested = range.Ranges.First();
         Requests.Enqueue(new LoggedRequest(name, requested?.From, requested?.To, !string.IsNullOrEmpty(ctx.Request.Headers.IfRange.ToString()),
             ctx.Request.Host.Host, ctx.Request.Headers.Cookie.ToString(), ctx.Request.Headers.Authorization.ToString(),
-            ctx.Request.Method, ctx.Request.Headers.Referer.ToString()));
+            ctx.Request.Method, ctx.Request.Headers.Referer.ToString(), DateTime.UtcNow));
 
         if (file.RequireForm is { } accepts)
         {
@@ -266,6 +266,7 @@ public sealed class TestFileServer : IAsyncDisposable
             if (fail && sent + count > file.FailAfterBytes)
             {
                 await ctx.Response.Body.FlushAsync();
+                await Task.Delay(50); // the reset of an abort throws away what the client has not read yet: let it read what was sent
                 ctx.Abort();
                 return;
             }

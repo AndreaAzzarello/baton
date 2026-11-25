@@ -271,6 +271,14 @@ public sealed class DownloadJob : IDownloadJob
 
         /// <summary>This connection holds more than its fair share while another download waits for the server.</summary>
         public bool ShouldYield() => budget is not null && _permit is not null && budget.ShouldYield(host, owner);
+
+        /// <summary>Bytes the last connection of this worker delivered, and whether it ended by a cut while reading the body.</summary>
+        public long ConnectionBytes { get; set; }
+
+        public bool CutMidBody { get; set; }
+
+        /// <summary>Quick reconnections in a row; a connection that delivers enough data starts the count again.</summary>
+        public int QuickReconnects { get; set; }
     }
 
     private async Task DownloadSegmentAsync(SegmentState segment, ConnectionSlot slot, CancellationToken ct)
@@ -293,6 +301,8 @@ public sealed class DownloadJob : IDownloadJob
             {
                 if (_scheduler.PositionOf(segment) > before)
                     failures = 0;
+                if (slot.ConnectionBytes >= _options.QuickReconnectResetBytes)
+                    slot.QuickReconnects = 0;
 
                 // While other connections still work, a refused or failing extra connection is dropped
                 // instead of failing the download: servers often cap connections per client.
@@ -316,6 +326,17 @@ public sealed class DownloadJob : IDownloadJob
                 }
                 if (asked is null)
                 {
+                    if (QuickReconnectDue(slot, ex))
+                    {
+                        // A connection cut in the middle of the body after it delivered plenty: nothing is wrong with the
+                        // server's state, so the rest is asked for again almost at once (a few times in a row, then the
+                        // ordinary backoff). The permit goes back meanwhile and a new one is taken, like any connection.
+                        slot.QuickReconnects++;
+                        slot.Release();
+                        await Task.Delay(QuickReconnectDelay(), ct);
+                        await slot.AcquireAsync(ct);
+                        continue;
+                    }
                     await Task.Delay(RetryDelay(failures, asked), ct);
                     continue;
                 }
@@ -327,6 +348,17 @@ public sealed class DownloadJob : IDownloadJob
             }
         }
     }
+
+    /// <summary>Only a network cut while reading a body, never an HTTP answer, and never when the server asked for a pause.</summary>
+    private bool QuickReconnectDue(ConnectionSlot slot, Exception ex) =>
+        slot.CutMidBody
+        && ex is IOException or HttpRequestException { StatusCode: null }
+        && !IsServerBusy(ex)
+        && slot.ConnectionBytes >= _options.QuickReconnectMinBytes
+        && slot.QuickReconnects < _options.MaxQuickReconnects;
+
+    private TimeSpan QuickReconnectDelay() =>
+        _options.QuickReconnectDelay * (0.75 + 0.5 * (_options.RetryRandom ?? Random.Shared).NextDouble());
 
     private bool IsServerBusy(Exception ex) =>
         ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable }
@@ -392,6 +424,8 @@ public sealed class DownloadJob : IDownloadJob
         var offset = _scheduler!.PositionOf(segment);
         var end = Record.SupportsRanges ? _scheduler.EndOf(segment) : -1;
         var sinceYieldCheck = 0L;
+        slot.ConnectionBytes = 0;
+        slot.CutMidBody = false;
         await using var body = await _transport.OpenAsync(Record, offset, end, ct);
         var buffer = ArrayPool<byte>.Shared.Rent(_options.BufferSize);
         try
@@ -410,12 +444,20 @@ public sealed class DownloadJob : IDownloadJob
                     {
                         throw new TimeoutException(string.Format(CultureInfo.CurrentCulture, Strings.ErrorNoData, _options.ReadTimeout.TotalSeconds));
                     }
+                    catch (Exception ex) when (ex is IOException or HttpRequestException && !ct.IsCancellationRequested)
+                    {
+                        slot.CutMidBody = true;
+                        throw;
+                    }
                 }
 
                 if (read == 0)
                 {
                     if (segment.HasKnownEnd)
+                    {
+                        slot.CutMidBody = true;
                         throw new IOException(Strings.ErrorClosedEarly);
+                    }
                     _scheduler.CloseOpenEnd(segment);
                     return false;
                 }
@@ -428,6 +470,7 @@ public sealed class DownloadJob : IDownloadJob
                     offset += usable;
                     _scheduler.Advance(segment, usable);
                     Interlocked.Add(ref _downloaded, usable);
+                    slot.ConnectionBytes += usable;
                 }
 
                 // Either the range is done or another connection took over its tail.

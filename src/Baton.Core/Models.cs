@@ -178,6 +178,14 @@ public sealed class EngineOptions
     /// <summary>A Retry-After up to this long is waited in place; a longer one sends the download back to the queue until then.</summary>
     public TimeSpan MaxRetryAfterWait { get; set; } = TimeSpan.FromSeconds(120);
 
+    /// <summary>After a cut in the middle of a body (network error, not HTTP) a connection that delivered at least this much reconnects after about this delay.</summary>
+    public TimeSpan QuickReconnectDelay { get; set; } = TimeSpan.FromMilliseconds(100);
+    public long QuickReconnectMinBytes { get; set; } = 256 * 1024;
+
+    /// <summary>Quick reconnections in a row for one connection; a connection that delivers <see cref="QuickReconnectResetBytes"/> starts the count again.</summary>
+    public int MaxQuickReconnects { get; set; } = 3;
+    public long QuickReconnectResetBytes { get; set; } = 1024 * 1024;
+
     /// <summary>Shared by all jobs: caps the connections held open to one server. Null: no cap (single jobs, tests).</summary>
     public Net.ConnectionBudget? Budget { get; set; }
 
