@@ -213,19 +213,25 @@ public sealed class DownloadJob : IDownloadJob
     private async Task WorkerAsync(CancellationTokenSource jobCts)
     {
         var ct = jobCts.Token;
+        var slot = new ConnectionSlot(_options.Budget, ConnectionBudget.KeyOf(Record.Url), this);
         try
         {
-            while (_scheduler!.Acquire() is { } segment)
+            while (true)
             {
+                // The permit comes before the range: a connection that waits for one holds nothing.
+                await slot.AcquireAsync(ct);
+                if (_scheduler!.Acquire() is not { } segment)
+                    break;
                 Interlocked.Increment(ref _connections);
                 try
                 {
-                    await DownloadSegmentAsync(segment, ct);
+                    await DownloadSegmentAsync(segment, slot, ct);
                 }
                 finally
                 {
                     Interlocked.Decrement(ref _connections);
                     _scheduler.Release(segment);
+                    slot.Release();
                 }
             }
         }
@@ -238,9 +244,31 @@ public sealed class DownloadJob : IDownloadJob
             jobCts.Cancel(); // one fatal error stops the other connections
             throw;
         }
+        finally
+        {
+            slot.Release();
+        }
     }
 
-    private async Task DownloadSegmentAsync(SegmentState segment, CancellationToken ct)
+    /// <summary>The permit of one worker: taken before a range, given back after it, and while it only waits.</summary>
+    private sealed class ConnectionSlot(ConnectionBudget? budget, string host, object owner)
+    {
+        private ConnectionBudget.ConnectionPermit? _permit;
+
+        public async Task AcquireAsync(CancellationToken ct)
+        {
+            if (budget is not null && _permit is null)
+                _permit = await budget.AcquireAsync(host, owner, ct);
+        }
+
+        public void Release()
+        {
+            _permit?.Dispose();
+            _permit = null;
+        }
+    }
+
+    private async Task DownloadSegmentAsync(SegmentState segment, ConnectionSlot slot, CancellationToken ct)
     {
         var failures = 0;
         while (!_scheduler!.IsComplete(segment))
@@ -275,7 +303,16 @@ public sealed class DownloadJob : IDownloadJob
                         throw new RetireConnectionException();
                     throw new DownloadFailedException(string.Format(CultureInfo.CurrentCulture, Strings.ErrorGivingUp, limit, ex.Message), ex);
                 }
-                await Task.Delay(RetryDelay(failures, asked), ct);
+                if (asked is null)
+                {
+                    await Task.Delay(RetryDelay(failures, asked), ct);
+                    continue;
+                }
+                // The server asked for a pause: this connection does nothing meanwhile, so its permit serves
+                // other downloads of the same server, and a new one is taken when the wait is over.
+                slot.Release();
+                await Task.Delay(asked.Value, ct);
+                await slot.AcquireAsync(ct);
             }
         }
     }

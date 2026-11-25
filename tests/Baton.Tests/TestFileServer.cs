@@ -36,6 +36,10 @@ public sealed class ServedFile
     public string? RetryAfter { get; set; }
     internal int Rejected;
 
+    /// <summary>The refusals start after this many requests were served (1: the probe passes, the first data request is refused).</summary>
+    public int AllowFirstRequests { get; set; }
+    internal int Seen;
+
     /// <summary>Requests beyond this many simultaneous ones get 429; 0 = no cap.</summary>
     public int MaxConcurrent { get; set; }
     internal int InFlight;
@@ -167,7 +171,8 @@ public sealed class TestFileServer : IAsyncDisposable
             return;
         }
 
-        if (file.RejectRequests > 0 && Interlocked.Increment(ref file.Rejected) <= file.RejectRequests)
+        if (file.RejectRequests > 0 && Interlocked.Increment(ref file.Seen) > file.AllowFirstRequests
+            && Interlocked.Increment(ref file.Rejected) <= file.RejectRequests)
         {
             ctx.Response.StatusCode = 429;
             if (file.RetryAfter is not null)

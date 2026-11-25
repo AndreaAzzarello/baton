@@ -34,6 +34,7 @@ public sealed partial class DownloadService : IAsyncDisposable
     private HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly EngineOptions _engineTemplate;
+    private readonly Net.ConnectionBudget _budget;
     private readonly bool _customEngine;
     private NetworkContext _network;
     private NetworkCredential? _sessionProxyLogin;
@@ -66,6 +67,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         _ownsHttp = false;
         _fixedHttp = http;
         _engineTemplate = engineTemplate ?? new EngineOptions();
+        _budget = new Net.ConnectionBudget(() => _settings?.MaxConnectionsPerServer ?? new AppSettings().MaxConnectionsPerServer);
         _customEngine = engineTemplate is not null;
         _clock = clock ?? SystemClock.Instance;
         _settings = store.LoadSettings();
@@ -940,6 +942,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             _settings.GlobalQuotaMBPerHour = Math.Max(0, settings.GlobalQuotaMBPerHour);
             _settings.TimeoutSeconds = Math.Clamp(settings.TimeoutSeconds, 5, 600);
             _settings.MaxConnectionsPerServer = Math.Clamp(settings.MaxConnectionsPerServer, 1, 256);
+            _budget.Refresh();
             _settings.ProxyPort = Math.Clamp(settings.ProxyPort, 1, 65535);
             _settings.ClearCompletedAfterDays = Math.Clamp(settings.ClearCompletedAfterDays, 0, 365);
             _lastAutoClear = DateTime.MinValue; // a new limit applies at the next tick
@@ -1575,6 +1578,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             MaxRetries = _engineTemplate.MaxRetries,
             RetryBaseDelay = _engineTemplate.RetryBaseDelay,
             MaxRetryAfterWait = _engineTemplate.MaxRetryAfterWait,
+            Budget = _budget,
             RetryRandom = _engineTemplate.RetryRandom,
             CheckpointInterval = _engineTemplate.CheckpointInterval,
             // A test engine saves at its own pace; the real one every 5 s, or sooner after 64 MB (never less than 2 s apart).
