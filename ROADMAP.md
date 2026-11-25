@@ -59,7 +59,7 @@ Where Baton is heading. There are no dates: each item ships when it is ready, te
   scenarios, compared with the browser, curl and a multi-connection command-line downloader; the method and the numbers are in
   `docs/benchmarks.md`.
 - **Engine optimizations**, each kept only if it measurably helps: fewer and cheaper checkpoints, `Retry-After`, a fair connection budget per
-  host, the first connection reused for data, adaptive connections, coalesced writes.
+  host, the first connection reused for data, coalesced writes (adaptive connections were measured and dropped, see Exploring).
 - **A lighter download** for people who already have the .NET 10 Desktop Runtime, kept up to date by the signed updater.
 - **A new README** and **translations from the community** without touching the code.
 - Not in this stage: HLS/DASH (`MediaJob`) keeps its own retry and checkpoint code, HTTP/2 and HTTP/3, a DNS cache.
@@ -83,6 +83,7 @@ Off by default, with **your own API key**. Cookies, passwords and form data are 
 - **HTTP/2 and HTTP/3** for downloads (they put every segment on one connection, which is what per-connection speed limits punish), and a short
   **DNS cache** (Windows already caches).
 - HLS/DASH downloads (`MediaJob`) sharing the engine's retry, `Retry-After` and checkpoint code.
+- **Adaptive connections**: to try again only with tests on real servers (real slow start). The local benchmark cost 6 % on S1 with a simulated slow start, so it was dropped (`docs/benchmarks.md`).
 
 ### Cross-platform 2.x
 
@@ -103,7 +104,7 @@ Dove va Baton, senza date: ogni punto esce quando è pronto, provato e firmato. 
 - **Planned — 1.4.3**: rifiniture dopo la revisione della 1.4.2 (galleria delle finestre più ampia, testi tagliati, controllo dei testi generati, terminologia, piccole correzioni della riga di comando, errori di rete nella lingua dell'interfaccia; inoltre C2, C3, C6, C7, B11, C8, A27, A23 (conferma in interfaccia per `open` dalla riga di comando), la rinomina delle regole per i download del browser (non vale se il browser dà già il nome, ma l'anteprima la mostra), gli script `*-trial.ps1` da aggiornare con `-ProcessId`, la colonna «Che cosa» troncata nel Registro attività; passati alla 1.5 (passo 0, fatti): la lingua di partenza fissa dei test della UI, `SHA256SUMS.txt` con fine riga LF, `.doc`, `.xls`, `.ppt` tra i tipi che «Apri al termine» rifiuta e il falso positivo del guard su `reg query` in sola lettura; resta al guard, stretto di proposito (meglio un falso positivo di un varco): una lettura con redirezione, variabile o parentesi accanto a un `New-Item`, e i percorsi del registro composti da pezzi di testo, `Invoke-Expression` o `-EncodedCommand`, che un controllo sul testo non vede). Dalla revisione finale della 1.4.2, non corretti: la finestra delle regole valida i numeri come decimali ma li legge come interi (`2,5`, `1e3`, `Infinity` passano e vengono scartati); le regole su domini con accenti non scattano mai (punycode); `ui.ps1` pilota l'unico processo Baton anche senza `-ProcessId` (può essere l'app vera); `_agentStartedQueues` non si svuota se lo scheduler avvia o ferma la coda o l'azione finale è Nessuna; una coda inesistente ricade in silenzio sulla principale (per la categoria c'è `NoCategory`); una regola importata senza la coda dell'azione resta attiva invece che spenta; `AgentText` comprime gli spazi doppi e tronca i percorsi lunghi (il percorso che riceve un agente può non esistere); la cartella di una regola prevale sulla categoria scelta da un agente; `docs/API.md` dice che `url` è completo mentre dalla 1.4.0 non ha query né utente; lo snapshot del registro (prima e dopo una prova o un'installazione) diventa uno script del repository e non della scratchpad.
 - **Planned — 1.5 "Velocità e lancio"**: un banco di prova che chiunque può rifare (`tools/bench`, risultati in
   `docs/benchmarks.md`), ottimizzazioni del motore tenute solo se misurate (checkpoint, `Retry-After`, budget di connessioni per host,
-  prima connessione riusata, connessioni adattive, scritture accorpate), una variante più leggera per chi ha già il runtime .NET 10
+  prima connessione riusata, scritture accorpate; le connessioni adattive sono state misurate e scartate, vedi Exploring), una variante più leggera per chi ha già il runtime .NET 10
   Desktop, un nuovo README e le traduzioni della comunità senza toccare il codice. Fuori da questa tappa: HLS/DASH (`MediaJob`, ha il
   suo codice di retry e checkpoint), HTTP/2 e HTTP/3, una cache DNS.
 - **Planned — 1.6 "AI, opzionale e rispettosa della privacy"**: comandi in linguaggio naturale, filtri del grabber
@@ -111,7 +112,7 @@ Dove va Baton, senza date: ogni punto esce quando è pronto, provato e firmato. 
   API; cookie e password mai inviati.
 - **Exploring**: download da più mirror e Metalink, estrazione automatica degli archivi,
   statistiche, estensioni negli store dei browser, altre lingue, HTTP/2 e HTTP/3 per i download, cache DNS, HLS/DASH sul motore
-  comune; 2.x multipiattaforma (interfaccia su Avalonia, poi Linux e
+  comune, connessioni adattive: da riprovare solo con prove su server reali (slow start vero); 2.x multipiattaforma (interfaccia su Avalonia, poi Linux e
   forse macOS).
 
 È una direzione, non una promessa: idee e voti sono benvenuti nelle Discussions (link qui sotto).
