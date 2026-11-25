@@ -53,6 +53,20 @@ public sealed class CrashRecoveryTests : IAsyncLifetime
         }
     }
 
+    private static void AssertSavedBytesAreOnDisk(DownloadRecord record, byte[] content, int round)
+    {
+        Assert.True(record.PartPath is not null && File.Exists(record.PartPath), $"round {round}: no part file left");
+        using var part = new FileStream(record.PartPath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        foreach (var segment in record.Segments.Where(s => s.Written > 0))
+        {
+            var data = new byte[segment.Written];
+            part.Position = segment.Start;
+            part.ReadExactly(data);
+            Assert.True(data.AsSpan().SequenceEqual(content.AsSpan((int)segment.Start, (int)segment.Written)),
+                $"round {round} (seed {Seed}): the database says {segment.Written} bytes from {segment.Start} were written, the part file differs");
+        }
+    }
+
     [Fact]
     public async Task KilledAtRandomMoments_ResumesToTheSameFile()
     {
@@ -97,9 +111,11 @@ public sealed class CrashRecoveryTests : IAsyncLifetime
             using var store = new DownloadStore(databasePath);
             var record = Assert.Single(store.LoadAll());
             resumedFrom.Add(record.Segments.Sum(s => s.Written));
+            // O6: whatever the dead process saved as written is on disk and equal to the file (it never saved a byte that was still in its buffer).
+            AssertSavedBytesAreOnDisk(record, file.Content, round);
             var engine = new EngineOptions
             {
-                MaxConnections = 4, MinSegmentSize = 64 * 1024, BufferSize = 16 * 1024, ReadTimeout = TimeSpan.FromSeconds(10),
+                MaxConnections = 4, MinSegmentSize = 128 * 1024, BufferSize = 16 * 1024, ReadTimeout = TimeSpan.FromSeconds(10),
                 MaxRetries = 3, RetryBaseDelay = TimeSpan.FromMilliseconds(50), CheckpointInterval = TimeSpan.FromMilliseconds(200),
             };
             await using var service = new DownloadService(store, engineTemplate: engine);

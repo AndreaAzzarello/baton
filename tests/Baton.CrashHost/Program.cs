@@ -11,7 +11,7 @@ var checkpoint = TimeSpan.FromMilliseconds(int.Parse(args[3]));
 var engine = new EngineOptions
 {
     MaxConnections = int.Parse(args[4]),
-    MinSegmentSize = 64 * 1024,
+    MinSegmentSize = 128 * 1024,   // so the 128 KiB write buffer of O6 is not cut to a smaller one
     BufferSize = 16 * 1024,
     ReadTimeout = TimeSpan.FromSeconds(10),
     MaxRetries = 3,

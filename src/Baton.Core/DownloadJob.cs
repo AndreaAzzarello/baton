@@ -62,6 +62,11 @@ public sealed class DownloadJob : IDownloadJob
 
     public int ActiveConnections => Volatile.Read(ref _connections);
 
+    /// <summary>Calls that wrote downloaded data to the part file (not the database); for tests and the benchmark.</summary>
+    public long DataWrites => Interlocked.Read(ref _dataWrites);
+
+    private long _dataWrites;
+
     /// <summary>Live ranges while the transfer runs; null before the first response.</summary>
     public List<SegmentView>? SegmentsView() => _scheduler?.View();
 
@@ -487,7 +492,14 @@ public sealed class DownloadJob : IDownloadJob
         slot.ConnectionBytes = 0;
         slot.CutMidBody = false;
         await using var body = await _transport.OpenAsync(Record, offset, end, ct);
-        var buffer = ArrayPool<byte>.Shared.Rent(_options.BufferSize);
+
+        // O6: what is read waits in one buffer and is written in one call. The segment advances only after the write, so a saved
+        // progress never claims a byte that is still in memory; every way out of this method writes what waits first.
+        var capacity = WriteCapacity(_options);
+        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        var pending = 0;                  // bytes waiting in the buffer, from file position `offset`
+        var pendingSince = 0L;            // when the first of them arrived
+        var flushFailed = false;
         try
         {
             while (true)
@@ -498,7 +510,7 @@ public sealed class DownloadJob : IDownloadJob
                     idle.CancelAfter(_options.ReadTimeout);
                     try
                     {
-                        read = await body.ReadAsync(buffer.AsMemory(0, _options.BufferSize), idle.Token);
+                        read = await body.ReadAsync(buffer.AsMemory(pending, Math.Min(_options.BufferSize, capacity - pending)), idle.Token);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
@@ -513,6 +525,7 @@ public sealed class DownloadJob : IDownloadJob
 
                 if (read == 0)
                 {
+                    await FlushAsync();
                     if (segment.HasKnownEnd)
                     {
                         slot.CutMidBody = true;
@@ -522,20 +535,28 @@ public sealed class DownloadJob : IDownloadJob
                     return false;
                 }
 
-                var usable = _scheduler.Clamp(segment, offset, read);
+                var usable = _scheduler.Clamp(segment, offset + pending, read);
                 if (usable > 0)
                 {
                     await _limiter.WaitAsync(usable, ct);
-                    await RandomAccess.WriteAsync(_file!.SafeFileHandle, buffer.AsMemory(0, usable), offset, ct);
-                    offset += usable;
-                    _scheduler.Advance(segment, usable);
+                    if (pending == 0)
+                        pendingSince = Stopwatch.GetTimestamp();
+                    pending += usable;
                     Interlocked.Add(ref _downloaded, usable);
                     slot.ConnectionBytes += usable;
                 }
 
-                // Either the range is done or another connection took over its tail.
-                if (usable < read || _scheduler.IsComplete(segment))
+                // Either the range is done or another connection took over its tail: what is still waiting goes to disk now.
+                var rangeEnd = segment.HasKnownEnd ? _scheduler.EndOf(segment) : -1;
+                if (usable < read || (rangeEnd >= 0 && offset + pending > rangeEnd))
+                {
+                    await FlushAsync();
                     return false;
+                }
+
+                // Full, or the first waiting byte is older than the checkpoint interval (a slow connection is not left unsaved for long).
+                if (pending == capacity || (pending > 0 && Stopwatch.GetElapsedTime(pendingSince) >= _options.CheckpointInterval))
+                    await FlushAsync();
 
                 // Only a range that can resume from its position may stop early.
                 sinceYieldCheck += usable;
@@ -543,15 +564,59 @@ public sealed class DownloadJob : IDownloadJob
                 {
                     sinceYieldCheck = 0;
                     if (slot.ShouldYield())
+                    {
+                        await FlushAsync();
                         return true;
+                    }
                 }
             }
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            // A cut, a timeout, a pause, a cancellation or a closing app: the bytes already received are written (not when the disk itself
+            // refused them) and counted, so the next request, or the next run, starts at the byte after the last one received.
+            try
+            {
+                if (!flushFailed)
+                    await FlushAsync();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        async Task FlushAsync()
+        {
+            if (pending == 0)
+                return;
+            // The tail of the range may have been taken meanwhile: only what still belongs to it is written.
+            var allowed = _scheduler.Clamp(segment, offset, pending);
+            if (allowed < pending)
+            {
+                Interlocked.Add(ref _downloaded, allowed - pending);
+                slot.ConnectionBytes -= pending - allowed;
+            }
+            pending = 0;
+            if (allowed == 0)
+                return;
+            flushFailed = true;
+            await RandomAccess.WriteAsync(_file!.SafeFileHandle, buffer.AsMemory(0, allowed), offset, CancellationToken.None);
+            flushFailed = false;
+            Interlocked.Increment(ref _dataWrites);
+            offset += allowed;
+            _scheduler.Advance(segment, allowed);
         }
     }
+
+    /// <summary>
+    /// The size of a connection's write buffer: <see cref="EngineOptions.WriteBufferSize"/> cut to the smallest range that may be split,
+    /// because a tail taken by another connection then always starts beyond the bytes waiting; never less than one read.
+    /// </summary>
+    public static int WriteCapacity(EngineOptions options) =>
+        options.WriteBufferSize <= options.BufferSize
+            ? options.BufferSize
+            : (int)Math.Max(options.BufferSize, Math.Min(options.WriteBufferSize, Math.Max(1, options.MinSegmentSize)));
 
     private async Task CheckpointLoopAsync(CancellationToken ct)
     {

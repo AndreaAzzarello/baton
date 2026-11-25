@@ -172,6 +172,12 @@ public sealed class EngineOptions
     public int MaxConnections { get; set; } = 8;
     public long MinSegmentSize { get; set; } = 1024 * 1024;
     public int BufferSize { get; set; } = 64 * 1024;
+
+    /// <summary>
+    /// O6: a connection gathers what it reads into one buffer of up to this size and writes it in one call (never more than
+    /// <see cref="MinSegmentSize"/>, never less than <see cref="BufferSize"/>). Zero, or not above <see cref="BufferSize"/>: one write per read, as before.
+    /// </summary>
+    public int WriteBufferSize { get; set; } = 128 * 1024;
     public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public int MaxRetries { get; set; } = 6;
     public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromSeconds(1);

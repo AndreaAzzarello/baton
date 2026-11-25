@@ -26,6 +26,9 @@ public sealed class ServedFile
 
     /// <summary>The first <see cref="FailRequests"/> responses are aborted after this many bytes.</summary>
     public int FailAfterBytes { get; set; }
+
+    /// <summary>Every response stops sending after this many bytes (a multiple of 16 KiB) and stays silent until the client closes it; 0 = never.</summary>
+    public int StallAfterBytes { get; set; }
     public int FailRequests { get; set; }
     internal int Failed;
 
@@ -293,6 +296,11 @@ public sealed class TestFileServer : IAsyncDisposable
         for (var pos = from; pos <= to; pos += chunk)
         {
             var count = (int)Math.Min(chunk, to - pos + 1);
+            if (file.StallAfterBytes > 0 && sent >= file.StallAfterBytes)
+            {
+                try { await Task.Delay(Timeout.Infinite, ctx.RequestAborted); } catch (OperationCanceledException) { }
+                return;
+            }
             if (fail && sent + count > file.FailAfterBytes)
             {
                 await ctx.Response.Body.FlushAsync();

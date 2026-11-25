@@ -1576,6 +1576,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             MaxConnections = record.Rule?.Connections is { } own ? Math.Clamp(own, 1, 32) : _settings.MaxConnections,
             MinSegmentSize = _engineTemplate.MinSegmentSize,
             BufferSize = _engineTemplate.BufferSize,
+            WriteBufferSize = _engineTemplate.WriteBufferSize,
             ReadTimeout = _customEngine ? _engineTemplate.ReadTimeout : _network.Timeout,
             MaxRetries = _engineTemplate.MaxRetries,
             RetryBaseDelay = _engineTemplate.RetryBaseDelay,
