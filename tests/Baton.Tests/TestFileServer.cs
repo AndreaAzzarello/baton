@@ -47,6 +47,10 @@ public sealed class ServedFile
     public int MaxConcurrent { get; set; }
     internal int InFlight;
 
+    /// <summary>How many requests the cap of <see cref="MaxConcurrent"/> refused.</summary>
+    public int CapRefusals => Volatile.Read(ref _capRefusals);
+    internal int _capRefusals;
+
     /// <summary>Requests this returns false for are refused with 403, like a site that wants its session cookie.</summary>
     public Func<HttpRequest, bool>? Authorize { get; set; }
 
@@ -202,6 +206,7 @@ public sealed class TestFileServer : IAsyncDisposable
         {
             if (file.MaxConcurrent > 0 && Interlocked.Increment(ref file.InFlight) > file.MaxConcurrent)
             {
+                Interlocked.Increment(ref file._capRefusals);
                 ctx.Response.StatusCode = 429;
                 return;
             }
