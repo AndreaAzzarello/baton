@@ -54,6 +54,8 @@ def main():
             if scenario == "s8" and key == "cpuSeconds":
                 bar_gain = 20.0
             verdict = "gain" if change <= -bar_gain else "WORSE" if change > bar_worse else "-"
+            if key == "connections":
+                verdict = "info"    # counts the probe and any retry; a difference of one is not a regression (S7 is judged on its own, by O3)
             if key == "cpuSeconds" and scenario != "s8":
                 verdict = "noisy"   # CPU varies 8-23 % (MAD) on the same binary in S1-S7: it is reported, not judged
             print(f"{scenario:4}{label:13}{a:11.2f}{b:11.2f}{change:+10.1f}  {verdict:8}  ({na}/{nb})")

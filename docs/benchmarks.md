@@ -64,6 +64,12 @@ that exist for correctness or for the servers' sake (O1 to O3) are kept when not
   Flushes to disk cannot be counted from outside; the code has one flush site per checkpoint, so their number is **derived** from the
   checkpoint transactions and is an estimate, not a measurement.
 
+The connection count of a run (from the server's log) includes the probe and every reconnection after a cut or a refusal; a difference of
+one between two builds is not a finding. In S7 the maximum number of simultaneous connections is what O3 is judged on.
+
+The absolute time of S8 changes between sessions (the same 1.4.2 engine took 0.88 s one day and 1.44 s another, with Defender and the rest
+unchanged); only clients alternated in the same session are compared.
+
 ## Limits
 
 S8's file fits in the system cache, so it measures CPU and write calls rather than the disk itself. The unstable network is simulated by the
@@ -89,4 +95,7 @@ Engine 1.4.2 secondary metrics, S1: 100.1 MB written, 6,455 write calls, 11 data
 
 ## Changes of 1.5, one line each
 
-(filled in as each change is measured)
+- **O1, progress saved every 5 s or 64 MB** (commit `fce3ef9`, measured at `05cd165`, no download manager running, 5 rounds, S2 and S7 10, S8 20):
+  database transactions fall by 14 % (S2) to 71 % (S7: 373 to 108) and by 33-61 % elsewhere; time (within 0.4 %), bytes written and write calls
+  (at most 1.9 % fewer) are unchanged; peak memory is the same except S7 (80.6 to 82.7 MB, +2.7 %, under the 3 % line); S2 against `curl`
+  stays at 0.97. CPU is noisy and was not judged. Kept.
