@@ -78,4 +78,23 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         Assert.True(gaps.Length >= 5, $"{gaps.Length} reconnections");
         Assert.All(gaps, g => Assert.True(g < 300, $"reconnection after {g:N0} ms"));
     }
+
+    [Fact]
+    public async Task ARefusalMetByAQuickReconnection_WaitsLikeAFirstFailure()
+    {
+        // The first request is cut after 300 KiB, the quick reconnection is refused with 503, the next one passes: the wait after the
+        // refusal is the base delay (400 ms +-20 %), not the doubled one that a quick reconnection counted as a failure would give.
+        var file = new ServedFile
+        {
+            Content = TestFileServer.RandomBytes(900 * 1024, 5), FailAfterBytes = 300 * 1024, FailRequests = 1,
+            AllowFirstRequests = 1, RejectRequests = 1, RejectStatus = 503,
+        };
+        var job = new DownloadJob(new DownloadRecord { Id = 1, Url = _server.Add("refused.bin", file), Directory = _dir }, _http, new RateLimiter(), Options());
+        await job.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(_dir, "refused.bin")))));
+        var gaps = Gaps("refused.bin");
+        Assert.True(gaps.Length >= 2, $"{gaps.Length} gaps");
+        Assert.True(gaps[0] < 300, $"quick reconnection took {gaps[0]:N0} ms");
+        Assert.InRange(gaps[1], 300, 560);
+    }
 }

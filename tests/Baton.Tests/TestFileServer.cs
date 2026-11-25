@@ -32,6 +32,9 @@ public sealed class ServedFile
     /// <summary>The first N requests are refused with 429 Too Many Requests.</summary>
     public int RejectRequests { get; set; }
 
+    /// <summary>The status of the refused requests (429 unless a test needs another one, e.g. 503).</summary>
+    public int RejectStatus { get; set; } = 429;
+
     /// <summary>Sent as the Retry-After header of the refused requests, as is (a hostile server may send anything).</summary>
     public string? RetryAfter { get; set; }
     internal int Rejected;
@@ -189,7 +192,7 @@ public sealed class TestFileServer : IAsyncDisposable
         if (file.RejectRequests > 0 && Interlocked.Increment(ref file.Seen) > file.AllowFirstRequests
             && Interlocked.Increment(ref file.Rejected) <= file.RejectRequests)
         {
-            ctx.Response.StatusCode = 429;
+            ctx.Response.StatusCode = file.RejectStatus;
             if (file.RetryAfter is not null)
                 ctx.Response.Headers["Retry-After"] = file.RetryAfter;
             return;

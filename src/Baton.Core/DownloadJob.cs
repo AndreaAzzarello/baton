@@ -375,7 +375,10 @@ public sealed class DownloadJob : IDownloadJob
                         throw new RetireConnectionException();
                     throw new RetryLaterException(asked.Value, ex);
                 }
-                if (++failures > limit)
+                // A quick reconnection is not a failure of the server: it has its own count (at most MaxQuickReconnects in a row), so
+                // a refusal that meets it waits like the first one (1 s), not like the second (2 s).
+                var quick = asked is null && QuickReconnectDue(slot, ex);
+                if (!quick && ++failures > limit)
                 {
                     if (othersActive)
                         throw new RetireConnectionException();
@@ -383,7 +386,7 @@ public sealed class DownloadJob : IDownloadJob
                 }
                 if (asked is null)
                 {
-                    if (QuickReconnectDue(slot, ex))
+                    if (quick)
                     {
                         // A connection cut in the middle of the body after it delivered plenty: nothing is wrong with the
                         // server's state, so the rest is asked for again almost at once (a few times in a row, then the
