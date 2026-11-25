@@ -25,6 +25,55 @@ public sealed class ConnectionBudgetTests : IAsyncLifetime
     private const string Host = "http://example.test:80";
 
     [Fact]
+    public async Task TryAcquire_TakesAFreePermit_ButNeverWaitsAndNeverPassesSomeoneOver()
+    {
+        var budget = new ConnectionBudget(() => 2);
+        var a = new object();
+        var b = new object();
+        var c = new object();
+
+        var first = budget.TryAcquire(Host, a);
+        var second = budget.TryAcquire(Host, b);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal((2, 0), budget.Snapshot(Host));
+        Assert.Null(budget.TryAcquire(Host, c)); // the cap is reached: no waiting, nothing queued
+        Assert.Equal((2, 0), budget.Snapshot(Host));
+
+        // Someone waits for the server: a permit that comes free goes to the one who waits, not to a newcomer.
+        var waiting = budget.AcquireAsync(Host, c, CancellationToken.None);
+        first!.Dispose();
+        var granted = await waiting.WaitAsync(Patience);
+        Assert.Null(budget.TryAcquire(Host, new object())); // full again
+
+        var third = new object();
+        var late = budget.AcquireAsync(Host, third, CancellationToken.None);
+        granted.Dispose();
+        (await late.WaitAsync(Patience)).Dispose();
+        second!.Dispose();
+        Assert.Equal((0, 0), budget.Snapshot(Host));
+
+        var again = budget.TryAcquire(Host, a);
+        Assert.NotNull(again);
+        again!.Dispose();
+        again.Dispose(); // twice counts once
+        Assert.Equal((0, 0), budget.Snapshot(Host));
+    }
+
+    [Fact]
+    public async Task TryAcquire_WhenSomeoneIsQueued_RefusesEvenIfAPermitIsFree()
+    {
+        var budget = new ConnectionBudget(() => 1);
+        var holder = budget.TryAcquire(Host, new object())!;
+        var waiter = budget.AcquireAsync(Host, new object(), CancellationToken.None);
+        Assert.Equal((1, 1), budget.Snapshot(Host));
+        holder.Dispose(); // the permit goes to the waiter at once, before any newcomer can take it
+        Assert.Null(budget.TryAcquire(Host, new object()));
+        (await waiter.WaitAsync(Patience)).Dispose();
+        Assert.Equal((0, 0), budget.Snapshot(Host));
+    }
+
+    [Fact]
     public async Task Permits_BeyondTheCap_WaitInOrderOfArrival_AndAreGivenBack()
     {
         var budget = new ConnectionBudget(() => 2);
@@ -168,7 +217,10 @@ public sealed class ConnectionBudgetTests : IAsyncLifetime
         var slowUrl = _server.Add("slow.bin", slow);
         var quickUrl = _server.Add("quick.bin", quick);
 
-        var waiting = new DownloadJob(new DownloadRecord { Id = 1, Url = slowUrl, Directory = _dir }, _http, new RateLimiter(), Options(budget, connections: 1));
+        // The one-byte probe of old (no open probe): this is about the wait of a data request; the wait of a refused probe is in ImmediateStartTests.
+        var waitingOptions = Options(budget, connections: 1);
+        waitingOptions.ProbeHoldLimit = TimeSpan.Zero;
+        var waiting = new DownloadJob(new DownloadRecord { Id = 1, Url = slowUrl, Directory = _dir }, _http, new RateLimiter(), waitingOptions);
         var other = new DownloadJob(new DownloadRecord { Id = 2, Url = quickUrl, Directory = _dir }, _http, new RateLimiter(), Options(budget, connections: 1));
 
         var sw = Stopwatch.StartNew();

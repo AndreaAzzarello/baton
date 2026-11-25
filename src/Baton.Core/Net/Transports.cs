@@ -21,6 +21,18 @@ public interface ITransport : IDisposable
 
     /// <summary>A stream starting at <paramref name="offset"/>; it may run past <paramref name="end"/> (inclusive, -1 = open).</summary>
     Task<Stream> OpenAsync(DownloadRecord record, long offset, long end, CancellationToken ct);
+
+    /// <summary>True when <see cref="OpenProbeAsync"/> can keep the answer open as the first data request (HTTP, not a form).</summary>
+    bool OpensProbe => false;
+
+    /// <summary>
+    /// Like <see cref="ProbeAsync"/>, but when the answer is the start of the file the transport keeps its body unread for the next
+    /// <see cref="OpenAsync"/> from offset 0 (at most <paramref name="holdLimit"/>), so the first data needs no second request.
+    /// </summary>
+    Task<ProbeResult> OpenProbeAsync(TimeSpan holdLimit, CancellationToken ct) => ProbeAsync(ct);
+
+    /// <summary>Closes an answer kept by <see cref="OpenProbeAsync"/> that nobody took.</summary>
+    void DiscardProbe() { }
 }
 
 /// <summary>
@@ -34,6 +46,91 @@ public sealed class HttpTransport(HttpClient http, bool ownsClient, string url, 
     public bool OwnsClient => ownsClient;
 
     private HttpResponseMessage? _pending; // a POST response kept from the probe for the first OpenAsync
+    private HeldProbe? _held;                // the body of an open probe, waiting for the first OpenAsync from offset 0
+
+    public bool OpensProbe => context is not { IsPost: true };
+
+    /// <summary>
+    /// Asks for <c>bytes=0-</c> and keeps the answer open only when it is the whole file from its first byte (a 206 whose Content-Range
+    /// is complete and consistent, or a 200 from a server that does not advertise ranges). Anything else (an unusual or unreadable
+    /// Content-Range, a 200 from a server that does support ranges, a shorter 206) closes the body and asks as the plain probe does
+    /// (<c>bytes=0-0</c>), so those servers are treated exactly as before. The address checks are the ones of every request:
+    /// each redirect is checked before it is requested, and the body only exists on the final answer.
+    /// </summary>
+    public async Task<ProbeResult> OpenProbeAsync(TimeSpan holdLimit, CancellationToken ct)
+    {
+        DiscardProbe();
+        if (!OpensProbe || holdLimit <= TimeSpan.Zero)
+            return await ProbeAsync(ct);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        context.ApplyTo(request);
+        request.Headers.Range = new RangeHeaderValue(0, null);
+        HttpResponseMessage? response = await HttpErrors.SendAsync(http, request, timeout, ct);
+        try
+        {
+            if (!response.IsSuccessStatusCode || KeepsBody(response))
+            {
+                // An error status throws here; an empty file ("Content-Range: bytes */0") ends here too, with no body.
+                var probe = HttpProbe.Read(response, url);
+                if (response.IsSuccessStatusCode)
+                {
+                    Hold(response, holdLimit);
+                    response = null; // the transport owns it now
+                }
+                return probe;
+            }
+        }
+        finally
+        {
+            response?.Dispose();
+        }
+        return await HttpProbe.ProbeAsync(http, url, ct, context, timeout);
+    }
+
+    private static bool KeepsBody(HttpResponseMessage response) => response.StatusCode switch
+    {
+        HttpStatusCode.OK => !response.Headers.AcceptRanges.Contains("bytes", StringComparer.OrdinalIgnoreCase),
+        HttpStatusCode.PartialContent => response.Content.Headers.ContentRange is { From: 0, To: { } to, Length: { } length } range
+                                         && range.Unit == "bytes" && to == length - 1,
+        _ => false,
+    };
+
+    private sealed class HeldProbe(HttpResponseMessage response)
+    {
+        public HttpResponseMessage Response => response;
+        public Timer? Timer { get; set; }
+
+        public void Close()
+        {
+            Timer?.Dispose();
+            response.Dispose();
+        }
+    }
+
+    private void Hold(HttpResponseMessage response, TimeSpan limit)
+    {
+        var held = new HeldProbe(response);
+        held.Timer = new Timer(_ => Expire(held), null, limit, System.Threading.Timeout.InfiniteTimeSpan);
+        Interlocked.Exchange(ref _held, held)?.Close();
+    }
+
+    /// <summary>The time limit passed before anyone took the body: it is closed, unless the owner took it at that very moment.</summary>
+    private void Expire(HeldProbe held)
+    {
+        if (Interlocked.CompareExchange(ref _held, null, held) == held)
+            held.Close();
+    }
+
+    /// <summary>Whoever takes the body (the first OpenAsync, the time limit, DiscardProbe) takes it alone: the others find nothing.</summary>
+    private HttpResponseMessage? TakeProbe()
+    {
+        var held = Interlocked.Exchange(ref _held, null);
+        held?.Timer?.Dispose();
+        return held?.Response;
+    }
+
+    public void DiscardProbe() => Interlocked.Exchange(ref _held, null)?.Close();
 
     public async Task<ProbeResult> ProbeAsync(CancellationToken ct)
     {
@@ -64,6 +161,21 @@ public sealed class HttpTransport(HttpClient http, bool ownsClient, string url, 
                     throw HttpErrors.FromResponse(response);
             }
             return new OwnedStream(await response.Content.ReadAsStreamAsync(ct), response);
+        }
+
+        // The answer to the open probe is the start of the file: the first range reads it instead of asking again.
+        if (offset == 0 && TakeProbe() is { } kept)
+        {
+            try
+            {
+                Validate(kept, record, 0);
+                return new OwnedStream(await kept.Content.ReadAsStreamAsync(ct), kept);
+            }
+            catch
+            {
+                kept.Dispose();
+                throw;
+            }
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -120,6 +232,7 @@ public sealed class HttpTransport(HttpClient http, bool ownsClient, string url, 
     public void Dispose()
     {
         Interlocked.Exchange(ref _pending, null)?.Dispose();
+        DiscardProbe();
         if (ownsClient)
             http.Dispose();
     }

@@ -103,7 +103,58 @@ public sealed class DownloadJob : IDownloadJob
 
     private async Task RunOnceAsync(CancellationToken ct)
     {
-        var probe = await WithRetriesAsync(() => _transport.ProbeAsync(ct), ct);
+        var probe = await ProbeForRunAsync(ct);
+        try
+        {
+            await RunAfterProbeAsync(probe, ct);
+        }
+        finally
+        {
+            // Whatever ended the run (a duplicate, an error, a cancellation, a range nobody started), a kept answer is closed and
+            // a permit the probe took and no connection used goes back to the budget.
+            _transport.DiscardProbe();
+            Interlocked.Exchange(ref _probePermit, null)?.Dispose();
+        }
+    }
+
+    /// <summary>A permit taken for the probe's connection, lent to the first connection of the run (which reads the probe's answer).</summary>
+    private ConnectionBudget.ConnectionPermit? _probePermit;
+
+    /// <summary>
+    /// A new download over HTTP asks for the whole file and keeps the answer open: the probe is the first data request. It takes its
+    /// permit first, like any connection (a busy server gets the one-byte probe of old), and gives it back before every wait for a
+    /// retry. A resumed download, a form and FTP probe as before.
+    /// </summary>
+    private async Task<ProbeResult> ProbeForRunAsync(CancellationToken ct)
+    {
+        if (!_transport.OpensProbe || _options.ProbeHoldLimit <= TimeSpan.Zero || Record.Segments.Any(s => s.Written > 0))
+            return await WithRetriesAsync(() => _transport.ProbeAsync(ct), ct);
+
+        return await WithRetriesAsync(async () =>
+        {
+            ConnectionBudget.ConnectionPermit? permit = null;
+            if (_options.Budget is { } budget)
+            {
+                permit = budget.TryAcquire(ConnectionBudget.KeyOf(Record.Url), this);
+                if (permit is null)
+                    return await _transport.ProbeAsync(ct);
+            }
+            try
+            {
+                var probe = await _transport.OpenProbeAsync(_options.ProbeHoldLimit, ct);
+                Interlocked.Exchange(ref _probePermit, permit)?.Dispose();
+                permit = null;
+                return probe;
+            }
+            finally
+            {
+                permit?.Dispose();
+            }
+        }, ct);
+    }
+
+    private async Task RunAfterProbeAsync(ProbeResult probe, CancellationToken ct)
+    {
         if (!CanResume(probe))
             DiscardPartialData();
 
@@ -214,6 +265,9 @@ public sealed class DownloadJob : IDownloadJob
     {
         var ct = jobCts.Token;
         var slot = new ConnectionSlot(_options.Budget, ConnectionBudget.KeyOf(Record.Url), this);
+        // The first worker to start takes the probe's permit and, with it, the first range (it reads the probe's answer).
+        if (Interlocked.Exchange(ref _probePermit, null) is { } lent)
+            slot.Lend(lent);
         try
         {
             while (true)
@@ -262,6 +316,9 @@ public sealed class DownloadJob : IDownloadJob
             if (budget is not null && _permit is null)
                 _permit = await budget.AcquireAsync(host, owner, ct);
         }
+
+        /// <summary>Starts with a permit the job already holds (the probe's).</summary>
+        public void Lend(ConnectionBudget.ConnectionPermit permit) => _permit = permit;
 
         public void Release()
         {

@@ -2,6 +2,10 @@
 
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-11-25
+- O4, immediate start (not measured yet): a new HTTP download asks for `bytes=0-` and keeps the answer unread as its first range, so the first data needs no second request (`HttpTransport.OpenProbeAsync`, `TakeProbe`; the body is read only after `Validate`, the folder and duplicate checks, and is closed by a 10 s limit, `ProbeHoldLimit`, by an exception, a cancellation, a stolen range or `Dispose`, one owner at a time through `Interlocked.Exchange`). It is kept only if it is a 206 whose Content-Range is `0-(n-1)/n` or a 200 from a server that does not advertise ranges; anything else (length unknown, unreadable, not from 0, shorter, a 200 with `Accept-Ranges: bytes`) is closed and the old `bytes=0-0` probe runs, so those servers behave as before. The probe takes its permit with the new `ConnectionBudget.TryAcquire` (never waits; a busy server gets the old probe), lends it to the first worker and gives it back before every retry wait and when the run ends. Resume, a form, FTP and the other probe callers are unchanged. The address checks are the ones of every request (the same client, each redirect checked before it is requested).
+- Tests (`ImmediateStartTests`, 25, plus two for `TryAcquire`): with the feature off 11 are red (first request `0-0`, 200 needing two requests, the permit not taken, the probe not open during the checks); the rest guard the closing paths (duplicate, limit, cancel, stolen range, failing probe, budget full) and what stays as it was. `Download_ServerWithoutRanges_UsesOneConnection` now expects one request; the Retry-After wait test keeps the old probe on purpose. A response with less than 1 MiB left is read and discarded by the client before the connection is reused: the tests that need an immediate close use 4 MiB.
+
 ## 2026-11-24
 - O7 measured (clean tree at `f6393db`): S5 4.87 s -> 4.36 s (-10.5 %), requests 14 both, S4 13.31 s both with the same 12 refusals, S2 2.72 s both. Kept.
 

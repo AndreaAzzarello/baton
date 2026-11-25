@@ -22,7 +22,12 @@ public static class HttpProbe
         context.ApplyTo(request);
         request.Headers.Range = new RangeHeaderValue(0, 0);
         using var response = await HttpErrors.SendAsync(http, request, timeout ?? TimeSpan.FromSeconds(30), ct);
+        return Read(response, url);
+    }
 
+    /// <summary>What the answer to a range request for the start of the file says about the file; throws for an error status.</summary>
+    internal static ProbeResult Read(HttpResponseMessage response, string url)
+    {
         // Even the first byte is out of range only for an empty file ("Content-Range: bytes */0").
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && response.Content.Headers.ContentRange?.Length == 0)
         {

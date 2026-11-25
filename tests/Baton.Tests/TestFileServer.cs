@@ -61,6 +61,20 @@ public sealed class ServedFile
     /// </summary>
     public Func<IFormCollection, bool>? RequireForm { get; set; }
 
+    /// <summary>Sent as the Content-Encoding of every answer, as is (the bytes are not encoded: they stand for an encoded file).</summary>
+    public string? ContentEncoding { get; set; }
+
+    /// <summary>Sent as the Content-Range of the answers to open-ended requests (<c>bytes=N-</c>), as is; other ranges are answered truthfully.</summary>
+    public string? OpenRangeContentRange { get; set; }
+
+    /// <summary>Called with the number of the request (1 for the first) before it is answered.</summary>
+    public Action<int>? OnRequest { get; set; }
+    internal int Count;
+
+    /// <summary>Answers being written right now (an answer ends when its body is sent or the client closes the connection).</summary>
+    public int ActiveResponses => Volatile.Read(ref _active);
+    internal int _active;
+
     public string Sha256 => Convert.ToHexString(SHA256.HashData(Content));
 }
 
@@ -122,6 +136,7 @@ public sealed class TestFileServer : IAsyncDisposable
         Requests.Enqueue(new LoggedRequest(name, requested?.From, requested?.To, !string.IsNullOrEmpty(ctx.Request.Headers.IfRange.ToString()),
             ctx.Request.Host.Host, ctx.Request.Headers.Cookie.ToString(), ctx.Request.Headers.Authorization.ToString(),
             ctx.Request.Method, ctx.Request.Headers.Referer.ToString(), DateTime.UtcNow));
+        file.OnRequest?.Invoke(Interlocked.Increment(ref file.Count));
 
         if (file.RequireForm is { } accepts)
         {
@@ -187,7 +202,15 @@ public sealed class TestFileServer : IAsyncDisposable
                 ctx.Response.StatusCode = 429;
                 return;
             }
-            await SendBodyAsync(ctx, file);
+            Interlocked.Increment(ref file._active);
+            try
+            {
+                await SendBodyAsync(ctx, file);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref file._active);
+            }
         }
         finally
         {
@@ -251,8 +274,12 @@ public sealed class TestFileServer : IAsyncDisposable
         if (file.LastModified is { } modified)
             ctx.Response.Headers.LastModified = modified.ToString("R");
         ctx.Response.StatusCode = partial ? 206 : 200;
+        if (file.ContentEncoding is not null)
+            ctx.Response.Headers.ContentEncoding = file.ContentEncoding;
         if (partial)
-            ctx.Response.Headers.ContentRange = $"bytes {from}-{to}/{length}";
+            ctx.Response.Headers.ContentRange = file.OpenRangeContentRange is { } fake && requested?.To is null
+                ? fake
+                : $"bytes {from}-{to}/{length}";
         if (file.SendContentLength)
             ctx.Response.ContentLength = to - from + 1;
 

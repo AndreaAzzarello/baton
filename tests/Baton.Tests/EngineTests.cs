@@ -65,7 +65,7 @@ public sealed class EngineTests : IAsyncLifetime
 
         Assert.Equal(file.Sha256, HashOf(Path.Combine(_dir, "noranges.bin")));
         Assert.False(job.Record.SupportsRanges);
-        Assert.Equal(2, _server.Requests.Count); // probe + one full GET
+        Assert.Single(_server.Requests); // the probe asks for the whole file and its answer is the stream
     }
 
     [Fact]

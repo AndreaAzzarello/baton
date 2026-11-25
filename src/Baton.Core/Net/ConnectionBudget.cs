@@ -86,6 +86,27 @@ public sealed class ConnectionBudget(Func<int> capPerHost)
         return permit;
     }
 
+    /// <summary>
+    /// Takes a permit only if one is free right now and nobody waits for the server (so nobody is passed over); null otherwise.
+    /// Never waits: for a connection that may as well be made later.
+    /// </summary>
+    public ConnectionPermit? TryAcquire(string host, object owner)
+    {
+        lock (_gate)
+        {
+            if (!_hosts.TryGetValue(host, out var state))
+                _hosts[host] = state = new HostState();
+            if (state.Used >= Math.Max(1, capPerHost()) || state.Queue.Count > 0)
+            {
+                Forget(host);
+                return null;
+            }
+            state.Used++;
+            state.Held[owner] = state.Held.GetValueOrDefault(owner) + 1;
+            return new ConnectionPermit(this, host, owner);
+        }
+    }
+
     /// <summary>Looks again at the waiting requests after the cap changed.</summary>
     public void Refresh()
     {

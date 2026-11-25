@@ -186,6 +186,13 @@ public sealed class EngineOptions
     public int MaxQuickReconnects { get; set; } = 3;
     public long QuickReconnectResetBytes { get; set; } = 1024 * 1024;
 
+    /// <summary>
+    /// A new download's first request asks for the whole file and its answer is kept open as the first data; it is closed if nothing
+    /// takes it within this time (the checks before the first byte, such as the duplicate check, must not hold a connection for long).
+    /// Zero or less: the probe asks for one byte, as before.
+    /// </summary>
+    public TimeSpan ProbeHoldLimit { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Shared by all jobs: caps the connections held open to one server. Null: no cap (single jobs, tests).</summary>
     public Net.ConnectionBudget? Budget { get; set; }
 
