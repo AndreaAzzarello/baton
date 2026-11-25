@@ -652,6 +652,50 @@ public sealed partial class DownloadStore : IDisposable
         }
     }
 
+    // The newest progress save accepted for each download: a save that was overtaken by a newer one is dropped, never written over it.
+    private readonly Dictionary<long, long> _progressSequence = [];
+
+    /// <summary>
+    /// Saves what a running download learned and downloaded (name, size, validators, segments) without touching its state, error, retry
+    /// time or queue, which only <see cref="Update"/> writes: a save that arrives late cannot put back an older state. A save with a
+    /// <paramref name="sequence"/> not above the last one of that download is dropped, and so is one for a download deleted meanwhile.
+    /// </summary>
+    /// <returns>Whether it was written.</returns>
+    public bool UpdateProgress(long sequence, DownloadRecord record)
+    {
+        lock (_lock)
+        {
+            if (_progressSequence.TryGetValue(record.Id, out var last) && sequence <= last)
+                return false;
+            using var tx = _db.BeginTransaction();
+            using var cmd = Command("""
+                UPDATE downloads SET directory = $dir, file_name = $name, total_size = $size, etag = $etag, last_modified = $lm,
+                    supports_ranges = $ranges, completed_utc = $completed, category_id = $category, auto_category = $auto,
+                    content_type = $ctype, media = $media, rule_applied = $rule
+                WHERE id = $id;
+                """, tx);
+            cmd.Parameters.AddWithValue("$dir", record.Directory);
+            cmd.Parameters.AddWithValue("$name", (object?)record.FileName ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$size", (object?)record.TotalSize ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$etag", (object?)record.ETag ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$lm", (object?)record.LastModified ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$ranges", record.SupportsRanges ? 1 : 0);
+            cmd.Parameters.AddWithValue("$completed", record.CompletedUtc is { } c ? c.ToString("O", CultureInfo.InvariantCulture) : DBNull.Value);
+            cmd.Parameters.AddWithValue("$category", (object?)record.CategoryId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$auto", record.AutoCategory ? 1 : 0);
+            cmd.Parameters.AddWithValue("$ctype", (object?)record.ContentType ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$media", record.Media is { } media ? System.Text.Json.JsonSerializer.Serialize(media, MediaJson) : DBNull.Value);
+            cmd.Parameters.AddWithValue("$rule", record.Rule is { } rule ? System.Text.Json.JsonSerializer.Serialize(rule, MediaJson) : DBNull.Value);
+            cmd.Parameters.AddWithValue("$id", record.Id);
+            if (cmd.ExecuteNonQuery() == 0)
+                return false;   // deleted meanwhile: its segments would have no download to belong to
+            WriteSegments(record, tx);
+            tx.Commit();
+            _progressSequence[record.Id] = sequence;
+            return true;
+        }
+    }
+
     public void Delete(long id)
     {
         lock (_lock)
@@ -659,6 +703,7 @@ public sealed partial class DownloadStore : IDisposable
             using var cmd = Command("DELETE FROM downloads WHERE id = $id;");
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
+            _progressSequence.Remove(id);
         }
     }
 

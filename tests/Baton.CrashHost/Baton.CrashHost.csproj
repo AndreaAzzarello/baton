@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A process the crash test kills: a real DownloadService with a real SQLite store, downloading one address. Built with the tests,
+       run only by them (CrashRecoveryTests), shipped nowhere. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Baton.CrashHost</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Baton.Core\Baton.Core.csproj" />
+  </ItemGroup>
+
+</Project>

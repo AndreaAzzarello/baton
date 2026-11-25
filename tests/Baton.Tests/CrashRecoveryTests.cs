@@ -1,0 +1,125 @@
+using System.Diagnostics;
+using Baton.Core;
+using Microsoft.Data.Sqlite;
+
+namespace Baton.Tests;
+
+/// <summary>
+/// A real download in a separate process (tests/Baton.CrashHost: real DownloadService, real SQLite store, checkpoints every 200 ms) is killed at
+/// a random moment after its first saved progress, and a new service resumes from what the database says. The file must be identical.
+/// A kill keeps what the system has already accepted, so this proves the saved state never claims bytes that were not written, which is
+/// the property saving less often must keep; it does not prove anything about a power cut, which the flush before each save is for.
+/// </summary>
+public sealed class CrashRecoveryTests : IAsyncLifetime
+{
+    /// <summary>Written in the failure message: the same seed gives the same kill delays.</summary>
+    private const int Seed = 20261125;
+
+    private const int Rounds = 20;
+
+    private TestFileServer _server = null!;
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "dm-tests", Guid.NewGuid().ToString("N"));
+
+    public async Task InitializeAsync() => _server = await TestFileServer.StartAsync();
+
+    public async Task DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private static string HostPath()
+    {
+        // tests\Baton.Tests\bin\<configuration>\net10.0\  ->  tests\Baton.CrashHost\bin\<configuration>\net10.0\
+        var tfm = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd('\\', '/'));
+        var configuration = tfm.Parent!.Name;
+        var tests = tfm.Parent!.Parent!.Parent!.Parent!;
+        return Path.Combine(tests.FullName, "Baton.CrashHost", "bin", configuration, tfm.Name, "Baton.CrashHost.exe");
+    }
+
+    private static long SavedBytes(string databasePath)
+    {
+        try
+        {
+            using var db = new SqliteConnection($"Data Source={databasePath};Mode=ReadOnly;Pooling=False");
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT COALESCE(SUM(written), 0) FROM segments;";
+            return (long)cmd.ExecuteScalar()!;
+        }
+        catch (SqliteException)
+        {
+            return 0;   // not created yet, or locked for a moment
+        }
+    }
+
+    [Fact]
+    public async Task KilledAtRandomMoments_ResumesToTheSameFile()
+    {
+        var host = HostPath();
+        Assert.True(File.Exists(host), $"build tests/Baton.CrashHost first: {host}");
+        var file = new ServedFile { Content = TestFileServer.RandomBytes(6_000_000, seed: 7), Throttle = _ => 1_000_000 };
+        var url = _server.Add("crash.bin", file);
+        var random = new Random(Seed);
+        var delays = new List<int>();
+        var resumedFrom = new List<long>();
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var folder = Path.Combine(_root, $"r{round}");
+            var databasePath = Path.Combine(_root, $"r{round}.db");
+            Directory.CreateDirectory(folder);
+
+            var start = new ProcessStartInfo(host) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var argument in new[] { databasePath, folder, url, "200", "4" })
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            try
+            {
+                var watch = Stopwatch.StartNew();
+                while (SavedBytes(databasePath) == 0)
+                {
+                    Assert.False(process.HasExited, $"the host ended by itself in round {round}");
+                    Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"no progress saved in 30 s (round {round})");
+                    await Task.Delay(5);
+                }
+                var delay = random.Next(0, 500);
+                delays.Add(delay);
+                await Task.Delay(delay);
+            }
+            finally
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+            }
+
+            // A new life, from the database the dead one left.
+            using var store = new DownloadStore(databasePath);
+            var record = Assert.Single(store.LoadAll());
+            resumedFrom.Add(record.Segments.Sum(s => s.Written));
+            var engine = new EngineOptions
+            {
+                MaxConnections = 4, MinSegmentSize = 64 * 1024, BufferSize = 16 * 1024, ReadTimeout = TimeSpan.FromSeconds(10),
+                MaxRetries = 3, RetryBaseDelay = TimeSpan.FromMilliseconds(50), CheckpointInterval = TimeSpan.FromMilliseconds(200),
+            };
+            await using var service = new DownloadService(store, engineTemplate: engine);
+            var fast = new ServedFile { Content = file.Content };   // the resumed part need not be slow
+            _server.Add("crash.bin", fast);
+            service.Start(record.Id);
+            var finish = Stopwatch.StartNew();
+            while (service.GetSnapshot(record.Id) is not { Status: DownloadStatus.Completed })
+            {
+                Assert.True(finish.Elapsed < TimeSpan.FromSeconds(60), $"round {round} did not finish after the kill (seed {Seed}, delays {string.Join(',', delays)})");
+                await Task.Delay(20);
+            }
+
+            var path = service.GetSnapshot(record.Id)!.FinalPath!;
+            Assert.True(file.Sha256 == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))),
+                $"round {round}: the resumed file differs (seed {Seed}, kill delays so far {string.Join(',', delays)}, saved {resumedFrom[^1]} of {file.Content.Length} bytes)");
+            _server.Add("crash.bin", file);   // slow again for the next round
+        }
+
+        // The rounds really resumed from saved progress, not from nothing.
+        Assert.True(resumedFrom.Count(b => b > 0) >= Rounds * 9 / 10, $"too few rounds had saved progress: {string.Join(',', resumedFrom)}");
+    }
+}

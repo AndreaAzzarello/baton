@@ -174,7 +174,20 @@ public sealed class EngineOptions
     public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public int MaxRetries { get; set; } = 6;
     public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromSeconds(1);
+    /// <summary>How often a job looks at whether its progress is due to be saved (and, for a media job, how often it saves).</summary>
     public TimeSpan CheckpointInterval { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How often a file job saves its progress (segments and sizes) to the database; null: at every <see cref="CheckpointInterval"/>.
+    /// The progress bar does not depend on it, it reads the running job. A crash costs at most this much downloaded again.
+    /// </summary>
+    public TimeSpan? ProgressSaveInterval { get; set; }
+
+    /// <summary>A file job also saves when this many bytes arrived since the last save (0: never for this reason).</summary>
+    public long ProgressSaveBytes { get; set; } = 64L * 1024 * 1024;
+
+    /// <summary>The saves triggered by bytes never come closer than this (capped by the interval itself).</summary>
+    public TimeSpan ProgressSaveMinGap { get; set; } = TimeSpan.FromSeconds(2);
 }
 
 public sealed class AppSettings

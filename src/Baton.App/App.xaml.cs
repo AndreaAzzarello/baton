@@ -453,6 +453,23 @@ public partial class App : Application
             _tray?.ShowHint(_viewModel?.ApiStatus?.Invoke() ?? Strings.SettingsApiFailed);
     }
 
+    /// <summary>
+    /// Windows is logging off or shutting down: it gives the app only a moment, and the progress of the running downloads is saved
+    /// less often than it used to be, so save it now (stop them, which checkpoints each one) within about 5 seconds.
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        try
+        {
+            _service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception ex) when (ex is AggregateException or IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // The session ends anyway; what was saved at the last checkpoint is what resumes.
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _api?.Dispose();

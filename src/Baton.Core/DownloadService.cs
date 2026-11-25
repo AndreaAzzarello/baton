@@ -1575,6 +1575,10 @@ public sealed partial class DownloadService : IAsyncDisposable
             MaxRetries = _engineTemplate.MaxRetries,
             RetryBaseDelay = _engineTemplate.RetryBaseDelay,
             CheckpointInterval = _engineTemplate.CheckpointInterval,
+            // A test engine saves at its own pace; the real one every 5 s, or sooner after 64 MB (never less than 2 s apart).
+            ProgressSaveInterval = _customEngine ? _engineTemplate.ProgressSaveInterval : TimeSpan.FromSeconds(5),
+            ProgressSaveBytes = _engineTemplate.ProgressSaveBytes,
+            ProgressSaveMinGap = _engineTemplate.ProgressSaveMinGap,
         };
         IDownloadJob job = record.Media is not null
             ? new MediaJob(record.Clone(), _http, _limiter, options, OnCheckpoint, _network, () => Ffmpeg.Find(Settings.FfmpegPath))
@@ -1935,8 +1939,12 @@ public sealed partial class DownloadService : IAsyncDisposable
             throw new DuplicateFoundException(duplicate);
     }
 
+    private long _progressSequence;
+
     private Task OnCheckpoint(DownloadRecord snapshot)
     {
+        DownloadRecord? saved = null;
+        long sequence = 0;
         lock (_lock)
         {
             if (Find(snapshot.Id) is { } record)
@@ -1948,10 +1956,18 @@ public sealed partial class DownloadService : IAsyncDisposable
                     record.CompletedUtc = snapshot.CompletedUtc;
                     // Never seen as completed without its checks: they are pending from this same instant.
                     MarkChecksPendingLocked(record);
+                    _store.Update(record);
                 }
-                _store.Update(record);
+                else
+                {
+                    // Only the copy is made under the lock; the transaction (a disk write) is not, so a slow disk does not stall the service.
+                    saved = record.Clone();
+                    sequence = ++_progressSequence;
+                }
             }
         }
+        if (saved is not null)
+            _store.UpdateProgress(sequence, saved);
         return Task.CompletedTask;
     }
 

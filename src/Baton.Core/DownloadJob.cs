@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Net;
 using Baton.Core.Net;
 using Baton.Core.Resources;
@@ -371,8 +372,29 @@ public sealed class DownloadJob : IDownloadJob
     private async Task CheckpointLoopAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(_options.CheckpointInterval);
+        var sinceSave = Stopwatch.StartNew();
+        var savedAt = BytesDownloaded;
         while (await timer.WaitForNextTickAsync(ct))
+        {
+            if (!ProgressSaveDue(_options, sinceSave.Elapsed, BytesDownloaded - savedAt))
+                continue;
             await CheckpointAsync();
+            sinceSave.Restart();
+            savedAt = BytesDownloaded;
+        }
+    }
+
+    /// <summary>
+    /// The interval has passed (a tick that falls just short of it counts), or enough bytes arrived and the minimum gap has passed.
+    /// The progress bar does not wait for this: it reads the running job.
+    /// </summary>
+    public static bool ProgressSaveDue(EngineOptions options, TimeSpan elapsed, long bytesSince)
+    {
+        var interval = options.ProgressSaveInterval ?? options.CheckpointInterval;
+        if (elapsed + options.CheckpointInterval / 2 >= interval)
+            return true;
+        var gap = TimeSpan.FromTicks(Math.Min(options.ProgressSaveMinGap.Ticks, interval.Ticks));
+        return options.ProgressSaveBytes > 0 && bytesSince >= options.ProgressSaveBytes && elapsed >= gap;
     }
 
     /// <summary>

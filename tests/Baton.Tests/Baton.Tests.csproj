@@ -22,6 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Baton.Core\Baton.Core.csproj" />
     <ProjectReference Include="..\..\src\Baton.Cli\Baton.Cli.csproj" />
+    <!-- Built with the tests, not referenced: CrashRecoveryTests starts it as a separate process and kills it -->
+    <ProjectReference Include="..\Baton.CrashHost\Baton.CrashHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -6,6 +6,7 @@
     <Project Path="src/Baton.Protocol/Baton.Protocol.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Baton.CrashHost/Baton.CrashHost.csproj" />
     <Project Path="tests/Baton.Tests/Baton.Tests.csproj" />
     <Project Path="tests/Baton.UiTests/Baton.UiTests.csproj" />
   </Folder>

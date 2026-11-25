@@ -1,0 +1,87 @@
+# Benchmarks
+
+How fast Baton downloads, measured against a local server that can be made slow, limited, flaky or unlimited, and how each speed change of
+version 1.5 was judged. The tools are in `tools/bench/` (not in any package); the raw results (CSV, `env.json`) are kept outside the
+repository, in `%LOCALAPPDATA%\Baton-bench\<date>\`, and every `env.json` records the full commit, whether tracked files were modified,
+the versions and hashes of the clients, the power plan and the state of Defender and Windows Update.
+
+## What is measured
+
+A local server (`tools/bench/BenchServer`, loopback only) serves a file of known content and logs every request. Scenarios:
+
+| | Scenario | What it shows |
+|---|---|---|
+| S1 | Each connection limited to 2 MB/s, 40 ms round trip | What several connections gain over one |
+| S2 | One 40 MB/s link, no per-connection limit | That nothing is lost when one connection already fills the link |
+| S3 | Server without Range support | The cost of finding that out |
+| S4 | At most 4 simultaneous requests, `429` beyond | Respect for a server that limits connections |
+| S5 | Cut connections, `503`, stalls (seeded) | Behaviour on an unstable network (simulated by the server, no TCP slow start) |
+| S6 | Paused at 30 % and started again | Bytes downloaded twice |
+| S7 | Ten downloads from one host | Fairness and connections per host |
+| S8 | Unlimited loopback, 1 GB | Disk and CPU costs |
+
+Clients: Baton's engine (a real `DownloadService` with a temporary store, built from the v1.4.2 tag and from the current commit), the real
+`Baton.exe` driven by `batonctl.exe` (end to end, in an isolated copy with its own data folder and pipe), `curl`, `aria2c`, and Edge and
+Chrome (headless, standard settings, extensions off). The browsers' parallel download setting is off by default and was not changed.
+`aria2c` is the official 1.37.0 release; the project publishes no hash, so the one pinned in `tools/bench/get-aria2.ps1` is that of
+Scoop's public manifest for the same file. A download manager that hooks into browsers makes a browser run invalid: the tools refuse to
+measure while one is running, and fail a run in which the server did not see the browser's own request.
+
+Method: rounds alternate between clients, the first round of each series is a warm-up and is left out, the server and the clients run on
+separate cores, times come from the server's clock for the end-to-end and external clients and from the engine itself for the engine.
+Reported per scenario: median, minimum, maximum and number of rounds. 100 MB files while iterating, 500 MB for the final table.
+
+## Noise and thresholds
+
+The same binary measured ten times: S1 to S7 vary by at most 1.85 % between fastest and slowest round. S8 finishes in under a second and varies
+by 38 % in time and 35 % in CPU, so there a gain must reach **10 % in time or 20 % in CPU, over 20 rounds**; the byte and call counts of S8
+do not vary (0.08 %) and keep the common rule.
+
+An optimization is kept when it gains **at least 5 % on one metric** and **no other metric is worse by more than 3 %**. The optimizations
+that exist for correctness or for the servers' sake (O1 to O3) are kept when nothing gets worse by more than 3 %.
+
+## Targets and how each is judged
+
+- **S1**: at least 3 times faster than the browser and at least 0.9 times the speed of `aria2c -x8 -s8 -k1M`.
+- **S2**: at least 0.95 times `curl`. The margin of 1.4.2 is narrow (0.96), so S2 is measured again, ten rounds, after every optimization;
+  one that takes it below 0.95 is corrected or dropped.
+- **S3**: at most 1.1 times `curl`, without errors.
+- **S4**: the reference is `aria2c -x8 -s8 -k1M`, not `curl` (which uses a single connection and cannot reach the limit): at most 1.1 times
+  `aria2c`, without errors.
+- **S7**: O3 reduces the connections to one host on purpose, so the total time does not decide. It is judged on the most connections ever open
+  to the host (not above the cap), no `429`, fairness (no download left without a connection, time to the first completion) and no deadlock.
+  The total time is reported and cannot discard O3.
+- **Time to first byte** (end to end, first byte of data): at most `curl` plus one round trip. This is the target of O4 (immediate start) and
+  is measured before and after it.
+- **CPU and memory** at most 10 % above 1.4.2.
+- **8 against 16 connections** is judged on S2 and S4 as well as S1; 16 becomes the default only with more than 20 % on S1 and no `429` anywhere.
+- **Secondary metrics** (for O1 and O6): total CPU, bytes written, write calls and database transactions, under the same 5 % and 3 % rule.
+  Flushes to disk cannot be counted from outside; the code has one flush site per checkpoint, so their number is **derived** from the
+  checkpoint transactions and is an estimate, not a measurement.
+
+## Limits
+
+S8's file fits in the system cache, so it measures CPU and write calls rather than the disk itself. The unstable network is simulated by the
+server. Machines without the .NET runtime, other disks and real networks were not measured.
+
+## Baseline: v1.4.2 (2026-11-24)
+
+Median seconds, 100 MB (S8: 1 GB, 20 rounds).
+
+| | Engine 1.4.2 | End to end 1.4.2 | aria2c | curl | Edge | Chrome |
+|---|---|---|---|---|---|---|
+| S1 | 6.72 | 6.66 | 7.05 | 52.46 | 52.56 | 52.55 |
+| S2 | 2.73 | 2.66 | 2.76 | 2.63 | 2.79 | 2.74 |
+| S3 | 10.60 | 10.55 | 10.59 | 10.50 | 10.62 | 10.61 |
+| S4 | 13.30 | 13.25 | 13.32 | 52.46 | 52.55 | 52.53 |
+| S5 | 4.88 | 4.81 | 4.20 | | | |
+| S6 | 6.80 | | | | | |
+| S7 | 33.71 (135 connections) | | | | | |
+| S8 | 0.88 | 0.79 | 3.45 | 2.01 | 2.04 | 2.02 |
+
+First byte of data, end to end: 93 ms in S1, S4 and S5 (limit: `curl` 41 plus 40 = 81), 31 ms in S2 (limit 21), 21 ms in S3 (limit 40).
+Engine 1.4.2 secondary metrics, S1: 100.1 MB written, 6,455 write calls, 11 database transactions; S8: 1,024 MB, 16,430 calls, 5 transactions.
+
+## Changes of 1.5, one line each
+
+(filled in as each change is measured)
