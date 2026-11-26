@@ -9,7 +9,8 @@ Segui i passi in ordine; se uno fallisce, correggi e riparti da quel passo. Non 
 
 1. **Versione**: aggiorna `<Version>` in `src/Baton.App/Baton.App.csproj` e `version` in
    `extension/manifest.json`; `AppSettings.DefaultUserAgent` se cambia la versione minore.
-2. **Testi**: `python tools/make_resx.py src` e `python tools/make_locales.py extension` — nessuna chiave mancante o inutilizzata.
+2. **Testi**: `python tools/make_resx.py src --check` e `python tools/make_locales.py extension --check` — i file generati
+   corrispondono a `locales/`; nessuna chiave mancante o inutilizzata (se serve rigenerare, senza `--check`).
 3-bis. **Fine riga (bloccante)**: `git ls-files --eol | Select-String 'w/crlf'` deve essere vuoto. Se elenca file, riportali a LF
    (`sed -i 's/\r$//' <file>`) e riparti dal passo 3: un XAML in CRLF cambia il BAML e quindi l'exe, che non sarebbe più
    identico a quello della CI (lezione `baton-working-tree-crlf-exe-diverso-dalla-ci`).

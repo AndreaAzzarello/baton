@@ -60,10 +60,12 @@ Prima di ogni commit: `dotnet build Baton.slnx --no-incremental` (la build incre
   `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE`, `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ## Testi e accessibilità
-- Testi dell'app solo in `Strings.resx` (inglese, neutra) e `Strings.it.resx`, generati da `python tools/make_resx.py src`
-  (tabella di coppie inglese/italiano nello script; segnala chiavi mancanti o inutilizzate). In XAML `{l:Loc Chiave}`, non `x:Static`
+- La fonte dei testi sono i file `locales/app/<codice>.json` e `locales/extension/<codice>.json` (`en` e `it` obbligatori; `_meta.status`
+  `complete` o `draft`: i generatori emettono solo le `complete`). `python tools/make_resx.py src` genera `Strings.resx` (inglese, neutra) e
+  `Strings.<codice>.resx` (segnala chiavi mancanti o inutilizzate, si ferma su segnaposto diversi); `python tools/make_locales.py extension`
+  genera `_locales/<codice>/messages.json`. Con `--check` non scrivono e falliscono se i file generati sono diversi da `locales/` (lo fa
+  `LocaleFilesTests`, quindi anche la CI). I file generati non si modificano a mano. In XAML `{l:Loc Chiave}`, non `x:Static`
   (non segue il cambio di lingua dal vivo); menu nel codice con `.Text(nameof(Strings.X))`. `WindowGalleryTests` controlla i testi tagliati in en/it (`BATON_SHOTS` per gli screenshot).
-  Testi dell'estensione in `_locales/it` ed `_locales/en`, generati da `python tools/make_locales.py extension`. I file generati non si modificano a mano.
 - Ogni controllo ha `AutomationProperties.Name` e la navigazione da tastiera; nell'estensione aria-label, focus visibile e tema chiaro/scuro.
 
 ## Prove reali: non toccare i dati né il Desktop dell'utente

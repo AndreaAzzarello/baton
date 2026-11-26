@@ -187,8 +187,8 @@ Details in [ROADMAP.md](ROADMAP.md); ideas and votes in [Discussions](https://gi
 - [CHANGELOG.md](CHANGELOG.md) · [ROADMAP.md](ROADMAP.md) · [PRIVACY.md](PRIVACY.md) · [SECURITY.md](SECURITY.md) ·
   [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-**Translations welcome**: the texts of the app are a table of English and Italian pairs in
-[`tools/make_resx.py`](tools/make_resx.py), those of the extension in [`tools/make_locales.py`](tools/make_locales.py)
+**Translations welcome**: the texts of the app and of the extension are JSON files in [`locales/`](locales), one per
+language, turned into resources by [`tools/make_resx.py`](tools/make_resx.py) and [`tools/make_locales.py`](tools/make_locales.py)
 (see CONTRIBUTING).
 
 ## Brand and license

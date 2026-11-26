@@ -1,161 +1,44 @@
-# Writes extension/_locales/{en,it}/messages.json from one table, so both languages always have the same keys.
-import json, pathlib, sys
+# Writes extension/_locales/<code>/messages.json from locales/extension/<code>.json for every language whose _meta.status is
+# "complete" (pt-BR becomes the folder pt_BR, as Chrome and Firefox want). A message missing from a language falls back to
+# English through default_locale (manifest.json). --check writes nothing and fails when the generated files differ.
+import json, pathlib, re, sys
 
-M = {
- "extName": ("Baton", "Baton"),
- "extDescription": ("Sends browser downloads, page links, videos and whole sites to the Baton app for Windows.",
-                    "Invia i download del browser, i link delle pagine, i video e interi siti all'app Baton per Windows."),
- "menuLink": ("Download with Baton", "Scarica con Baton"),
- "menuAll": ("Download all with Baton…", "Scarica tutto con Baton…"),
- "menuGrab": ("Capture this site with Baton…", "Cattura questo sito con Baton…"),
- "errorGrabIncognito": ("Sites are not captured from private windows: nothing was sent to Baton.",
-                        "I siti non vengono catturati dalle finestre private: a Baton non è stato inviato nulla."),
- "errorGrabNotWeb": ("Only http and https pages can be captured.", "Si possono catturare solo pagine http e https."),
- "errorGrabOutdated": ("Capturing a site needs an up-to-date Baton: update the app.",
-                       "Per catturare un sito serve una versione aggiornata di Baton: aggiorna l'app."),
- "mediaAudioLabel": ("Audio", "Audio"),
- "mediaSubtitles": ("Subtitles", "Sottotitoli"),
- "mediaSubtitleFormat": ("Save as", "Salva come"),
- "mediaSubtitle_vtt": (".vtt file next to the video", "file .vtt accanto al video"),
- "mediaSubtitle_srt": (".srt file next to the video", "file .srt accanto al video"),
- "mediaSubtitle_embed": ("inside the video (needs ffmpeg)", "dentro il video (serve ffmpeg)"),
- "titleAuto": ("Baton — intercepting downloads", "Baton — intercetta i download"),
- "titleMenu": ("Baton — context menu only", "Baton — solo menu contestuale"),
- "fallbackNotice": ("Baton did not take the download ($1). The browser downloads it instead.",
-                    "Baton non ha preso il download ($1). Lo scarica il browser."),
- "errorBadReply": ("invalid reply from the app", "risposta non valida dall'app"),
- "errorTimeout": ("the app did not answer in time", "l'app non ha risposto in tempo"),
- "errorBlobMedia": ("This video is played from data inside the page: use the “Download this video” button that appears on the page.",
-                    "Questo video è riprodotto da dati interni alla pagina: usa il pulsante «Scarica questo video» che compare sulla pagina."),
- "errorNotDownloadable": ("This link cannot be downloaded with Baton.", "Questo collegamento non può essere scaricato con Baton."),
- "errorNotReceived": ("Baton did not receive it: $1", "Baton non l'ha ricevuto: $1"),
- "errorPageAccess": ("The page cannot be read: $1", "Impossibile leggere la pagina: $1"),
- "errorNoLinks": ("This page has no links to download.", "Questa pagina non ha link da scaricare."),
- "errorUnknownMedia": ("This video was not loaded by the page.", "Questo video non è stato caricato dalla pagina."),
- "mediaTerms": ("This site's terms of service do not allow downloading its videos, so Baton does not offer it.",
-                "I termini di servizio di questo sito non consentono di scaricarne i video: Baton non lo propone."),
- "mediaDrm": ("This video is protected (DRM). It cannot be downloaded, and Baton does not get around protections.",
-              "Questo video è protetto (DRM): non si può scaricare e Baton non aggira le protezioni."),
- "mediaLive": ("This is a live stream: only complete videos can be downloaded.", "È una diretta: si possono scaricare solo video completi."),
- "mediaButton": ("Download this video", "Scarica questo video"),
- "mediaButtonCount": ("Download this video ($1 found)", "Scarica questo video ($1 trovati)"),
- "mediaPanelTitle": ("Videos on this page", "Video della pagina"),
- "close": ("Close", "Chiudi"),
- "mediaHideOnSite": ("Never show on this site", "Non mostrare mai su questo sito"),
- "mediaHidePage": ("Hide on this page", "Nascondi su questa pagina"),
- "mediaMinimize": ("Minimize to a tab", "Riduci a icona"),
- "mediaMore": ("More options", "Altre opzioni"),
- "mediaOpenTab": ("Baton: videos on this page", "Baton: video in questa pagina"),
- "mediaPanelLegend": ("Video button", "Comparsa del pulsante video"),
- "mediaPanelAlways": ("Always visible", "Sempre visibile"),
- "mediaPanelMinimized": ("Minimized to a tab (default)", "Ridotto a icona (predefinita)"),
- "mediaPanelMenu": ("Only from the extension's menu", "Solo dal menu dell'estensione"),
- "popupVideos": ("Videos on this page", "Video in questa pagina"),
- "popupQualities": ("Qualities…", "Qualità…"),
- "popupShowPanel": ("Show in the page, with languages and subtitles", "Mostra nella pagina, con lingue e sottotitoli"),
- "mediaStream": ("Video $1 · $2", "Video $1 · $2"),
- "mediaQualities": ("Qualities", "Qualità"),
- "mediaLoading": ("Reading the available qualities…", "Lettura delle qualità disponibili…"),
- "mediaAppOutdated": ("Update Baton to download videos.",
-                      "Aggiorna Baton per scaricare i video."),
- "mediaSizeUnknown": ("size unknown", "dimensione ignota"),
- "mediaDownload": ("Download", "Scarica"),
- "mediaDownloadQuality": ("Download in $1", "Scarica in $1"),
- "mediaSending": ("Sending…", "Invio…"),
- "mediaSent": ("Sent ✓", "Inviato ✓"),
- "mediaSentStatus": ("$1 sent to Baton.", "$1 inviato a Baton."),
- "mediaEstimateHint": ("Sizes are estimates from the stream's bit rate.", "Le dimensioni sono stime basate sul bitrate."),
- "mediaKindFile": ("file", "file"),
-
- "statusChecking": ("Checking…", "Verifica…"),
- "modeLegend": ("Browser downloads", "Download del browser"),
- "modeAuto": ("Intercept automatically", "Intercetta automaticamente"),
- "modeAutoHint": ("Matching downloads go to the app; if it does not answer, the browser keeps them.",
-                  "I download che rispettano le regole passano all'app; se non risponde, restano al browser."),
- "modeMenu": ("Context menu only", "Solo menu contestuale"),
- "modeMenuHint": ("The browser downloads as usual; right-click a link to use the app.",
-                  "Il browser scarica come sempre; usa il tasto destro su un link per l'app."),
- "queueLabel": ("Queue for downloads from the browser", "Coda dei download dal browser"),
- "queueHint": ("The queues are those created in the app.", "Le code sono quelle create nell'app."),
- "siteTitle": ("On $1", "Su $1"),
- "siteRuleLabel": ("Downloads from this site", "Download da questo sito"),
- "siteRuleNormal": ("Follow “When to intercept”", "Segui «Quando intercettare»"),
- "siteRuleAlways": ("Always intercept", "Intercetta sempre"),
- "siteRuleNever": ("Never intercept", "Non intercettare mai"),
- "siteButton": ("“Download this video” button", "Pulsante «Scarica questo video»"),
- "rulesTitle": ("When to intercept", "Quando intercettare"),
- "extensionsLabel": ("File types to intercept", "Tipi di file da intercettare"),
- "minSizeLabel": ("Only files larger than (MB, 0 = any)", "Solo file più grandi di (MB, 0 = tutti)"),
- "alwaysSitesLabel": ("Always intercept from these sites (any type and size)", "Intercetta sempre da questi siti (qualsiasi tipo e dimensione)"),
- "neverSitesLabel": ("Never intercept from these sites", "Non intercettare mai da questi siti"),
- "sitesPlaceholder": ("example.com files.example.org", "esempio.it file.esempio.org"),
- "mediaDisabledLabel": ("Sites without the video button", "Siti senza pulsante video"),
- "altHint": ("Alt+click a link to let the browser download it this once.", "Alt+clic su un link: questa volta scarica il browser."),
- "checkLink": ("Check connection", "Verifica connessione"),
- "mainQueue": ("Main queue", "Coda principale"),
- "queueMissing": ("$1 (not found: the main queue is used)", "$1 (non trovata: verrà usata la principale)"),
-
- "chip_running": ("App running", "App in esecuzione"),
- "chip_ready": ("Ready", "Pronta"),
- "chip_outdated": ("Update the app", "App da aggiornare"),
- "chip_missing": ("Not connected", "Non collegata"),
- "chip_forbidden": ("Not allowed", "Non autorizzata"),
- "chip_error": ("No answer", "Nessuna risposta"),
- "state_checking": ("Checking the connection…", "Verifica della connessione…"),
- "state_running": ("Connected, app running", "Collegata, app in esecuzione"),
- "state_ready": ("Connected (the app starts when needed)", "Collegata (l'app si avvia quando serve)"),
- "state_outdated": ("The app needs updating", "L'app va aggiornata"),
- "state_missing": ("App not registered for this browser", "App non registrata per questo browser"),
- "state_forbidden": ("The browser refuses the app", "Il browser rifiuta l'app"),
- "state_error": ("Connection problem", "Problema di collegamento"),
-
- "checkTitle": ("Baton — check connection", "Baton — verifica connessione"),
- "checkIntro": ("The extension talks to the app through a small helper (the “native host”) that the app registers for each browser.",
-                "L'estensione parla con l'app tramite un piccolo programma ponte (l'«host nativo») che l'app registra per ogni browser."),
- "checkRegister": ("Register", "Registra"),
- "checkRetry": ("Check again", "Verifica di nuovo"),
- "checkExtension": ("Extension", "Estensione"),
- "checkHost": ("Native host", "Host nativo"),
- "checkApp": ("App", "App"),
- "checkExtensionValue": ("$1 in $2, protocol $3", "$1 su $2, protocollo $3"),
- "checkHostMissing": ("not found for this browser", "non trovato per questo browser"),
- "checkHostFound": ("registered", "registrato"),
- "checkAppValue": ("version $1, protocol $2, $3", "versione $1, protocollo $2, $3"),
- "checkAppStopped": ("not running (starts on the first download)", "non in esecuzione (si avvia al primo download)"),
- "checkAppRunning": ("running", "in esecuzione"),
- "checkAppOld": ("version 0.5 or earlier (protocol 1)", "versione 0.5 o precedente (protocollo 1)"),
- "checkText_running": ("Everything works: downloads, “Download all” and the video button.",
-                       "Tutto funziona: download, «Scarica tutto» e pulsante video."),
- "checkText_ready": ("Everything works. The app is not running now: it starts by itself when the browser sends it something.",
-                     "Tutto funziona. L'app ora non è aperta: si avvia da sola quando il browser le invia qualcosa."),
- "checkText_outdated": ("The app answers but is an older version: plain downloads work; videos, “Download all” and “Capture this site” need the latest Baton.",
-                        "L'app risponde ma è una versione precedente: i download semplici funzionano; video, «Scarica tutto» e «Cattura questo sito» richiedono l'ultima versione di Baton."),
- "checkText_missing": ("This browser cannot find the app's native host. It is registered by the app itself, for the current Windows user.",
-                       "Questo browser non trova l'host nativo dell'app. Lo registra l'app stessa, per l'utente Windows corrente."),
- "checkText_forbidden": ("The host is registered, but not for this extension's ID (for example a copy loaded from another folder in Firefox).",
-                         "L'host è registrato, ma non per l'ID di questa estensione (per esempio una copia caricata da un'altra cartella in Firefox)."),
- "checkText_error": ("The app could not be reached. Try again; if it persists, restart Baton.",
-                     "Impossibile raggiungere l'app. Riprova; se continua, riavvia Baton."),
- "checkStepStart": ("Start Baton once: it registers itself for Chrome, Edge, Opera, Brave and Firefox.",
-                    "Avvia Baton una volta: si registra da sé per Chrome, Edge, Opera, Brave e Firefox."),
- "checkStepRegister": ("Or press “Register”: the browser asks to open Baton, which registers the host again.",
-                       "Oppure premi «Registra»: il browser chiede di aprire Baton, che registra di nuovo l'host."),
- "checkStepFirefox": ("Firefox: start Baton once after installing the extension, so that it registers for Firefox too.",
-                      "Firefox: avvia Baton una volta dopo aver installato l'estensione, così si registra anche per Firefox."),
- "checkStepChromium": ("Opera, Brave and Chromium use Chrome's registration; restart the browser if it was open during the registration.",
-                       "Opera, Brave e Chromium usano la registrazione di Chrome; riavvia il browser se era aperto durante la registrazione."),
- "checkStepRetry": ("Then press “Check again”.", "Poi premi «Verifica di nuovo»."),
- # After the app updated itself
- "updateReloadManual": ("Baton updated the extension to $1, but the browser still runs the previous version. Reload it from chrome://extensions (or edge://extensions); if you loaded it from another folder, load the \"extension\" folder next to Baton.exe instead.",
-                        "Baton ha aggiornato l'estensione alla $1, ma il browser usa ancora la versione precedente. Ricaricala da chrome://extensions (o edge://extensions); se l'avevi caricata da un'altra cartella, carica invece la cartella \"extension\" accanto a Baton.exe."),
- "updateFirefox": ("Baton $1 is installed: load the new baton-firefox.xpi from the Baton folder (about:debugging › This Firefox › Load Temporary Add-on), or install the new signed version.",
-                   "Baton $1 è installato: carica il nuovo baton-firefox.xpi dalla cartella di Baton (about:debugging › Questo Firefox › Carica componente aggiuntivo temporaneo), o installa la nuova versione firmata."),
-}
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import locales_common as common
 
 root = pathlib.Path(sys.argv[1])
-for index, lang in enumerate(["en", "it"]):
-    folder = root / "_locales" / lang
-    folder.mkdir(parents=True, exist_ok=True)
-    data = {key: {"message": values[index]} for key, values in M.items()}
-    (folder / "messages.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-print(len(M), "messages")
+check = "--check" in sys.argv
+
+
+def placeholders(text):
+    # $1, $2 … and the named $NAME$ of the WebExtensions messages
+    return sorted(set(re.findall(r"\$\d+|\$[A-Za-z_][A-Za-z0-9_@]*\$", text)))
+
+
+languages = common.load(root.parent / "locales" / "extension", placeholders)
+english = languages[0]
+
+
+def messages(language):
+    data = {key: {"message": value} for key, value in common.present(language, english).items()}
+    # English decides the order; json keeps the order of insertion
+    data = {key: data[key] for key in english.texts if key in data}
+    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def folder(language):
+    return root / "_locales" / language.code.replace("-", "_")
+
+
+expected = {folder(language) / "messages.json": messages(language) for language in languages if language.complete}
+stale = [p for p in (root / "_locales").glob("*/messages.json") if p not in expected]
+
+common.apply_or_check(expected, stale, check)
+common.report_missing(languages)
+if not check:
+    for path in stale:
+        try:
+            path.parent.rmdir()  # the folder of a language that is no longer complete
+        except OSError:
+            pass
+    print(len(english.texts), "messages")

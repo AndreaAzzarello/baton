@@ -59,10 +59,10 @@ The [full guide](README.it.md#struttura) (Italian) describes every folder.
 
 Texts are generated, never edited by hand:
 
-- **App**: `tools/make_resx.py` holds `(English, Italian)` pairs; run `python tools/make_resx.py src` to regenerate
-  `Strings.resx` (English, the neutral language) and `Strings.it.resx` (it reports missing and unused keys and stops on
-  different placeholders). In XAML use `{l:Loc Key}`, so the text follows a language change at once.
-- **Extension**: `tools/make_locales.py` holds `(English, Italian)` pairs; run `python tools/make_locales.py extension`.
+- **App**: the texts are `locales/app/<code>.json` (key and text, one file per language); run `python tools/make_resx.py src`
+  to regenerate `Strings.resx` (English, the neutral language) and `Strings.<code>.resx` (it reports missing and unused keys and
+  stops on different placeholders). In XAML use `{l:Loc Key}`, so the text follows a language change at once.
+- **Extension**: `locales/extension/<code>.json`; run `python tools/make_locales.py extension`.
 - **Layout**: `python tools/make_resx.py src --pseudo` adds a pseudo-language 40% longer; `WindowGalleryTests` (with
   `BATON_SHOTS=<folder>` for pictures) shows every window and fails on cut texts.
 - **New app language**: a third column in the table (and a choice in Settings › Language) is welcome: open an issue first.
@@ -87,6 +87,6 @@ Grazie! Sono benvenuti segnalazioni, traduzioni, documentazione e codice.
   schema del database richiede un passo `MigrateToN` con backup.
 - **Stile**: codice e commenti in inglese, commenti sul *perché*, nomi accessibili e navigazione da tastiera per ogni
   controllo, segreti cifrati con DPAPI e mai nei log, solo codice originale e nessun riferimento ad altri prodotti.
-- **Testi**: mai a mano nei file generati. App: coppie inglese/italiano in `tools/make_resx.py`, poi
-  `python tools/make_resx.py src`; in XAML `{l:Loc Chiave}`. Estensione: `tools/make_locales.py`, poi
+- **Testi**: mai a mano nei file generati. App: `locales/app/<codice>.json`, poi
+  `python tools/make_resx.py src`; in XAML `{l:Loc Chiave}`. Estensione: `locales/extension/<codice>.json`, poi
   `python tools/make_locales.py extension`. Per una nuova lingua dell'app apri prima una issue.

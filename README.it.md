@@ -199,7 +199,7 @@ verifiche, firma compresa, prima di installare un aggiornamento. Le build della 
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE`, `.github/PULL_REQUEST_TEMPLATE.md` | Come contribuire, codice di condotta, modelli per segnalazioni e pull request |
 | `ROADMAP.md`, `PRIVACY.md` | Direzione del progetto (senza date) e dati: nessuna telemetria, con chi parla l'app, cosa resta sul computer |
 | `docs/brand` | Brand kit ufficiale (`kit/`: SVG, PNG, icone Windows e browser) e `brand.mjs`, che ne ricava le misure mancanti, le icone grigie dell'estensione e l'immagine per GitHub; `tools/make_icons.py` compone `app.ico` |
-| `tools/make_resx.py`, `tools/make_locales.py` | Generatori dei testi: `Strings.resx` dell'app e `_locales` dell'estensione (la tabella è nello script) |
+| `tools/make_resx.py`, `tools/make_locales.py` | Generatori dei testi: `Strings.resx` dell'app e `_locales` dell'estensione (la fonte sono i file di `locales/`) |
 | `CLAUDE.md`, `.claude/` | Regole del progetto per Claude Code, hook (guardia su registro e Desktop, controlli dell'estensione, build incrementale) e skill `prova-reale`, `fine-fase`, `stringhe` |
 | `publish/Baton.exe` | Build Release self-contained win-x64 (non richiede il runtime .NET) |
 
@@ -946,8 +946,8 @@ Con `BATON_DATA` l'app è **isolata**: registro tenuto in memoria (avvio con Win
 toccati), pipe e istanza singola separate, quindi può girare accanto all'app vera. Nei test il registro reale è proprio vietato:
 qualsiasi accesso fa fallire il test.
 
-I testi dell'interfaccia sono coppie inglese/italiano nella tabella di `tools/make_resx.py`, che genera
-`Strings.resx` (inglese, lingua neutra) e `Strings.it.resx`. `BATON_PSEUDO=1` mostra la pseudo-lingua (testi più lunghi
+I testi dell'interfaccia stanno in `locales/app/<codice>.json` (chiave e testo, uno per lingua); `tools/make_resx.py` li
+trasforma in `Strings.resx` (inglese, lingua neutra) e `Strings.<codice>.resx`. `BATON_PSEUDO=1` mostra la pseudo-lingua (testi più lunghi
 del 40%, dopo `make_resx.py src --pseudo`) per trovare etichette tagliate; il test `WindowGalleryTests` apre ogni finestra
 in inglese e italiano, fallisce se un testo non sta e, con `BATON_SHOTS=<cartella>`, ne salva le immagini nei due temi.
 `Baton.exe --setup-check <file> <exe installato>`, `--import-data <cartella>` e `--uninstall` sono usati dall'installer.
