@@ -86,7 +86,7 @@ def report_missing(languages):
             continue
         missing = [k for k in english.texts if k not in present(language, english)]
         if missing:
-            print(f"{language.code}: {len(missing)} missing (English is shown): {', '.join(missing[:12])}{' …' if len(missing) > 12 else ''}")
+            print(f"{language.code}: {len(missing)} missing (English is shown): {', '.join(missing[:12])}{' ...' if len(missing) > 12 else ''}")
 
 
 def apply_or_check(expected: dict, stale: list, check: bool):

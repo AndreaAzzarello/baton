@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const messages = (lang) => JSON.parse(readFileSync(new URL(`../../extension/_locales/${lang}/messages.json`, import.meta.url), 'utf8'));
 
@@ -17,6 +17,23 @@ test('the neutral choice of the site menu names the "When to intercept" section'
   }
 });
 
-test('both languages have the same keys', () => {
-  assert.deepEqual(Object.keys(messages('en')).sort(), Object.keys(messages('it')).sort());
+// The languages shipped are whatever tools/make_locales.py wrote from locales/extension (the complete ones). English is the
+// language every other one falls back to for a missing message, so it must hold every key and be the manifest's default.
+const shipped = readdirSync(new URL('../../extension/_locales/', import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+
+test('English is the default locale and the source of the keys', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.default_locale, 'en');
+  assert.ok(shipped.includes('en') && shipped.includes('it'));
+});
+
+test('no language has a key that English does not have, and Italian has them all', () => {
+  const english = Object.keys(messages('en')).sort();
+  for (const lang of shipped) {
+    const keys = Object.keys(messages(lang));
+    assert.deepEqual(keys.filter((key) => !english.includes(key)), [], lang);
+    assert.ok(keys.every((key) => messages(lang)[key].message.trim() !== ''), `${lang}: a blank message`);
+  }
+  assert.deepEqual(Object.keys(messages('it')).sort(), english);
 });

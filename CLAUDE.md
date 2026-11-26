@@ -64,7 +64,8 @@ Prima di ogni commit: `dotnet build Baton.slnx --no-incremental` (la build incre
   `complete` o `draft`: i generatori emettono solo le `complete`). `python tools/make_resx.py src` genera `Strings.resx` (inglese, neutra) e
   `Strings.<codice>.resx` (segnala chiavi mancanti o inutilizzate, si ferma su segnaposto diversi); `python tools/make_locales.py extension`
   genera `_locales/<codice>/messages.json`. Con `--check` non scrivono e falliscono se i file generati sono diversi da `locales/` (lo fa
-  `LocaleFilesTests`, quindi anche la CI). I file generati non si modificano a mano. In XAML `{l:Loc Chiave}`, non `x:Static`
+  `LocaleFilesTests`, quindi anche la CI). `src/languages.props` (lingue `complete` dell'app: `SatelliteResourceLanguages` e metadato `BatonLanguages`
+  di `Baton.Core`) lo scrive `make_resx.py`; `LocaleContentTests` controlla copertura (≥ 95 %, `it` 100 %), segnaposto, HTML, limiti dello store. I file generati non si modificano a mano. In XAML `{l:Loc Chiave}`, non `x:Static`
   (non segue il cambio di lingua dal vivo); menu nel codice con `.Text(nameof(Strings.X))`. `WindowGalleryTests` controlla i testi tagliati in en/it (`BATON_SHOTS` per gli screenshot).
 - Ogni controllo ha `AutomationProperties.Name` e la navigazione da tastiera; nell'estensione aria-label, focus visibile e tema chiaro/scuro.
 
