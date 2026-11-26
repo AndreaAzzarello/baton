@@ -180,7 +180,7 @@
  "SettingsTheme": "Tema",
  "SettingsLanguage": "_Lingua",
  "SettingsLanguageName": "Lingua dell'interfaccia",
- "LanguageAutomatic": "Automatica (lingua di Windows)",
+ "LanguageAutomaticNamed": "Automatica ({0})",
  "ThemeSystem": "Segui il sistema",
  "ThemeLight": "Chiaro",
  "ThemeDark": "Scuro",

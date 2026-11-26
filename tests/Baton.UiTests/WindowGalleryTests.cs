@@ -63,9 +63,10 @@ public sealed class WindowGalleryTests : IDisposable
                 foreach (var name in new[] { "Light", "Controls" })
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Baton;component/Themes/{name}.xaml") });
                 var themes = new ThemeService(app);
-                var languages = new List<(string Name, AppLanguage Language, bool Pseudo)> { ("en", AppLanguage.English, false), ("it", AppLanguage.Italian, false) };
+                // every language the app ships, so a translation that does not fit a window is found here
+                var languages = UiLanguage.Available.Select(code => (Name: code, Language: code, Pseudo: false)).ToList();
                 if (PseudoAvailable)
-                    languages.Add(("pseudo", AppLanguage.English, true));
+                    languages.Add(("pseudo", "en", true));
                 foreach (var (name, language, pseudo) in languages)
                 {
                     SetLanguage(language, pseudo);
@@ -91,7 +92,7 @@ public sealed class WindowGalleryTests : IDisposable
             }
             finally
             {
-                Localizer.Apply(AppLanguage.Italian);
+                Localizer.Apply("it");
                 // The application outlives this thread: its brushes, styles and Fluent theme belong to it and would break
                 // the windows of the other tests, made on other threads. They go back to WPF's defaults.
                 if (Application.Current is { } app)
@@ -111,7 +112,7 @@ public sealed class WindowGalleryTests : IDisposable
         Assert.True(problems.Count == 0, "cut texts:\n" + string.Join("\n", problems));
     }
 
-    private static void SetLanguage(AppLanguage language, bool pseudo)
+    private static void SetLanguage(string language, bool pseudo)
     {
         Localizer.Apply(language);
         if (pseudo)

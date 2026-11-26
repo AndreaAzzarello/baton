@@ -26,7 +26,7 @@ public sealed class LocalizationTests
         {
             try { test(); }
             catch (Exception ex) { failure = ex; }
-            finally { Localizer.Apply(AppLanguage.Italian); } // what the other UI tests expect
+            finally { Localizer.Apply("it"); } // what the other UI tests expect
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -35,26 +35,7 @@ public sealed class LocalizationTests
             throw new Xunit.Sdk.XunitException(failure.ToString());
     }
 
-    [Theory]
-    [InlineData(AppLanguage.Italian, "it-IT", "en-US", "it-IT")]
-    [InlineData(AppLanguage.English, "it-IT", "it-IT", "en-US")]
-    [InlineData(AppLanguage.Automatic, "it-IT", "it-IT", "it-IT")]
-    [InlineData(AppLanguage.Automatic, "it-IT", "it-CH", "it-CH")] // Swiss Italian formats stay
-    [InlineData(AppLanguage.Automatic, "de-DE", "de-DE", "en-US")] // any other language: English
-    [InlineData(AppLanguage.Automatic, "en-GB", "en-GB", "en-GB")]
-    [InlineData(AppLanguage.Italian, "en-GB", "en-GB", "it-IT")]
-    [InlineData(AppLanguage.English, "it-IT", "en-AU", "en-AU")]
-    public void Language_FollowsTheChoiceOrWindows(AppLanguage choice, string windowsLanguage, string windowsFormat, string expected) =>
-        Assert.Equal(expected, UiLanguage.Resolve(choice, CultureInfo.GetCultureInfo(windowsLanguage), CultureInfo.GetCultureInfo(windowsFormat)).Name);
-
-    [Theory]
-    [InlineData("Automatic", AppLanguage.Automatic)]
-    [InlineData("Italian", AppLanguage.Italian)]
-    [InlineData("English", AppLanguage.English)]
-    [InlineData("7", AppLanguage.Automatic)]
-    [InlineData("", AppLanguage.Automatic)]
-    [InlineData(null, AppLanguage.Automatic)]
-    public void StoredLanguage_UnknownMeansAutomatic(string? stored, AppLanguage expected) => Assert.Equal(expected, UiLanguage.Parse(stored));
+    // How a language is chosen, normalized and resolved (Normalize, Resolve, Follow) is in Baton.Tests/UiLanguageTests.
 
     [Fact]
     public void BothLanguages_HaveTheSameKeys_AndPlaceholders()
@@ -75,11 +56,11 @@ public sealed class LocalizationTests
     [Fact]
     public void Sizes_UseTheDecimalSeparatorOfTheLanguage() => Sta(() =>
     {
-        Localizer.Apply(AppLanguage.English);
+        Localizer.Apply("en");
         Assert.Equal("1.2 GB", Format.Bytes(1.2 * 1024 * 1024 * 1024));
         Assert.Equal("512 KB", Format.Bytes(512 * 1024));
         Assert.Equal("1.5 MB/s", Format.Speed(1.5 * 1024 * 1024));
-        Localizer.Apply(AppLanguage.Italian);
+        Localizer.Apply("it");
         Assert.Equal("1,2 GB", Format.Bytes(1.2 * 1024 * 1024 * 1024));
         Assert.Equal("1,5 MB/s", Format.Speed(1.5 * 1024 * 1024));
     });
@@ -108,7 +89,7 @@ public sealed class LocalizationTests
     [Fact]
     public void ChangingTheLanguage_UpdatesXamlTexts_MenusBuiltInCode_AndViewModels() => Sta(() =>
     {
-        Localizer.Apply(AppLanguage.Italian);
+        Localizer.Apply("it");
         var block = (TextBlock)XamlReader.Parse("""
             <TextBlock xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                        xmlns:l="clr-namespace:Baton.App.Services;assembly=Baton" Text="{l:Loc ActionSettings}" />
@@ -121,21 +102,21 @@ public sealed class LocalizationTests
         Assert.Equal("Apri cartella", item.Header);
         Assert.Equal("Aggiungi", probe.Text);
 
-        Assert.True(Localizer.Apply(AppLanguage.English));
+        Assert.True(Localizer.Apply("en"));
         Assert.Equal("Settings", block.Text);
         Assert.Equal("Open folder", item.Header);
         Assert.Equal("Add", probe.Text);
         Assert.Contains(string.Empty, refreshed); // every binding of the view model is read again
         Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
 
-        Assert.False(Localizer.Apply(AppLanguage.English)); // nothing to do
+        Assert.False(Localizer.Apply("en")); // nothing to do
         GC.KeepAlive(probe);
     });
 
     [Fact]
     public void TextsComputedForTheWizardAndSettings_FollowALiveLanguageChange() => Sta(() =>
     {
-        Localizer.Apply(AppLanguage.Italian);
+        Localizer.Apply("it");
         var program = Path.Combine(Path.GetTempPath(), "dm-tests", "lang-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(program, "extension"));
         File.WriteAllText(Path.Combine(program, "extension", "manifest.json"), "{}");
@@ -150,7 +131,7 @@ public sealed class LocalizationTests
             startup.PropertyChanged += (sender, e) => { if (e.PropertyName == string.Empty) refreshed.Add(sender!); };
             var before = (extension.FirefoxText, startup.PortableWarning);
 
-            Assert.True(Localizer.Apply(AppLanguage.English));
+            Assert.True(Localizer.Apply("en"));
             Assert.Equal([extension, startup], refreshed); // their bindings are read again
             Assert.NotEqual(before.FirefoxText, extension.FirefoxText);
             Assert.NotEqual(before.PortableWarning, startup.PortableWarning);
@@ -171,7 +152,7 @@ public sealed class LocalizationTests
         var db = Path.Combine(folder, "downloads.db");
         try
         {
-            foreach (var (choice, expected) in new[] { (AppLanguage.English, "Baton did not answer in time."), (AppLanguage.Italian, "Baton non ha risposto in tempo.") })
+            foreach (var (choice, expected) in new[] { ("en", "Baton did not answer in time."), ("it", "Baton non ha risposto in tempo.") })
             {
                 using (var store = new DownloadStore(db))
                     store.SaveSettings(new AppSettings { Language = choice });
@@ -189,7 +170,7 @@ public sealed class LocalizationTests
     [Fact]
     public void Editors_KeepTheStoredBuiltInName_WhenItIsOnlyShownInAnotherLanguage() => Sta(() =>
     {
-        Localizer.Apply(AppLanguage.English);
+        Localizer.Apply("en");
         var music = new Category { Id = 3, Key = Categories.MusicKey, Name = "Musica", Folder = "Musica", Extensions = ["mp3"] };
         var edit = new Baton.App.ViewModels.CategoryEditViewModel(music, @"C:\Downloads");
         Assert.Equal("Music", edit.Name);
@@ -217,17 +198,107 @@ public sealed class LocalizationTests
         Assert.True(ticked.Result!.PortableBrowserHost);
     });
 
+    private static Baton.App.ViewModels.SettingsViewModel Settings(string language)
+    {
+        var dialogs = System.Reflection.DispatchProxy.Create<Baton.App.Services.IDialogService, MainListCommandsTests.Fake<Baton.App.Services.IDialogService>>();
+        return new Baton.App.ViewModels.SettingsViewModel(dialogs, new AppSettings { Language = language }, runAtStartup: false);
+    }
+
+    [Fact]
+    public void TheLanguageList_StartsWithAutomaticNamingTheResolvedLanguage_ThenEachLanguageByItsOwnName() => Sta(() =>
+    {
+        var languages = Settings("auto").Languages;
+        Assert.Equal(UiLanguage.Automatic, languages[0].Value);
+        Assert.Matches(@"^Automatic[ao]? \((English|Italiano)\)$", languages[0].Text);
+        Assert.Equal(UiLanguage.Available.Order().Select(UiLanguage.NativeName).Order(StringComparer.InvariantCultureIgnoreCase),
+            languages.Skip(1).Select(l => l.Text)); // alphabetical, the name in the language itself
+    });
+
+    [Theory]
+    [InlineData("it", "it")]
+    [InlineData("Italian", "it")] // what 1.4 stored
+    [InlineData("English", "en")]
+    [InlineData("auto", "auto")]
+    [InlineData("Automatic", "auto")]
+    [InlineData("xx", "auto")] // a language the app does not have shows as Automatic, without an error
+    [InlineData("", "auto")]
+    public void TheSettingsWindow_ShowsTheStoredLanguage(string stored, string shown) => Sta(() =>
+        Assert.Equal(shown, Settings(stored).LanguageChoice.Value));
+
+    [Theory]
+    [InlineData("xx")]
+    [InlineData("Italian")]
+    [InlineData("English")]
+    [InlineData("Automatic")]
+    [InlineData("pt-BR")]
+    public void SavingOtherSettings_LeavesTheStoredLanguageAsItWas(string stored) => Sta(() =>
+    {
+        var settings = Settings(stored);
+        settings.Theme = AppTheme.Dark;
+        Assert.True(settings.TrySave());
+        Assert.Equal(stored, settings.Result!.Language);
+        Assert.Equal(AppTheme.Dark, settings.Result.Theme);
+    });
+
+    [Fact]
+    public void PickingAnotherLanguage_IsTheOnlyWayTheStoredOneChanges() => Sta(() =>
+    {
+        var picked = Settings("xx");
+        picked.LanguageChoice = picked.Languages.Single(l => l.Value == "it");
+        Assert.True(picked.TrySave());
+        Assert.Equal("it", picked.Result!.Language);
+
+        // from "Italian" (1.4) to English, and back to the entry that was shown: the old name stays
+        var fromOld = Settings("Italian");
+        fromOld.LanguageChoice = fromOld.Languages.Single(l => l.Value == "en");
+        Assert.True(fromOld.TrySave());
+        Assert.Equal("en", fromOld.Result!.Language);
+        fromOld.LanguageChoice = fromOld.Languages.Single(l => l.Value == "it");
+        Assert.True(fromOld.TrySave());
+        Assert.Equal("Italian", fromOld.Result!.Language);
+
+        // Automatic picked again while "xx" is stored and shown as Automatic: not a change, "xx" stays
+        var same = Settings("xx");
+        same.LanguageChoice = same.Languages[0];
+        Assert.True(same.TrySave());
+        Assert.Equal("xx", same.Result!.Language);
+    });
+
+    [Fact]
+    public void ALanguageSavedByTheSettings_ReachesTheDatabaseAndTheTextsOfTheNextStart() => Sta(() =>
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "dm-tests", "lang-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var db = Path.Combine(folder, "downloads.db");
+        try
+        {
+            var settings = Settings("xx");
+            settings.Theme = AppTheme.Dark;
+            Assert.True(settings.TrySave());
+            using (var store = new DownloadStore(db))
+                store.SaveSettings(settings.Result!);
+            Assert.Equal("xx", DownloadStore.LanguageOf(db)); // untouched by saving something else
+            Localizer.UseSavedLanguage(db); // the next start: "xx" is not a language of the app, so the texts are those of Automatic
+            Assert.Equal(UiLanguage.Resolve(UiLanguage.Automatic, Localizer.WindowsLanguage, Localizer.WindowsFormat).Texts.Name, Strings.Culture?.Name);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
     [Fact]
     public void BuiltInNames_FollowTheLanguage_UntilTheUserRenamesThem() => Sta(() =>
     {
         var music = new Category { Key = Categories.MusicKey, Name = "Musica" };
         var renamed = new Category { Key = Categories.MusicKey, Name = "Brani" };
         var main = new DownloadQueue { Key = DownloadQueue.MainKey, Name = "Coda principale" };
-        Localizer.Apply(AppLanguage.English);
+        Localizer.Apply("en");
         Assert.Equal("Music", music.DisplayName);
         Assert.Equal("Brani", renamed.DisplayName);
         Assert.Equal("Main queue", main.DisplayName);
-        Localizer.Apply(AppLanguage.Italian);
+        Localizer.Apply("it");
         Assert.Equal("Musica", new Category { Key = Categories.MusicKey, Name = "Music" }.DisplayName);
         Assert.Equal("Coda principale", main.DisplayName);
     });

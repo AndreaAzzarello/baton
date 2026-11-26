@@ -330,8 +330,12 @@ public sealed class AppSettings
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 
-    /// <summary>Language of the interface; automatic follows the language of Windows.</summary>
-    public AppLanguage Language { get; set; }
+    /// <summary>
+    /// Language of the interface as stored: "auto" (follow Windows) or a language code such as "it" or "pt-BR". Kept as it was
+    /// read (up to 1.4 it was "Automatic", "English" or "Italian", and a language the app does not have is kept too):
+    /// only the settings window writes a new one, and only when the user picks another language.
+    /// </summary>
+    public string Language { get; set; } = UiLanguage.Automatic;
 
     /// <summary>
     /// Portable copy only: the user agreed (true) or refused (false) to register it as the browsers' native messaging host,

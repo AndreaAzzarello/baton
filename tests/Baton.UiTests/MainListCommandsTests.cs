@@ -99,7 +99,7 @@ public sealed class MainListCommandsTests : IDisposable
         {
             // As on the app's UI thread: what follows an await comes back here.
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-            Localizer.Apply(AppLanguage.Italian); // the texts checked below
+            Localizer.Apply("it"); // the texts checked below
             try { test(); }
             catch (Exception ex) { failure = ex; }
         });
@@ -205,10 +205,10 @@ public sealed class MainListCommandsTests : IDisposable
         Assert.Equal($"2 selezionati  ·  {Format.Bytes(4024)} di ?", t.Vm.SelectionText);
         Assert.Equal("Dimensione totale sconosciuta", t.Vm.SelectionToolTip);
 
-        Localizer.Apply(AppLanguage.English);
+        Localizer.Apply("en");
         Assert.Equal($"2 selected  ·  {Format.Bytes(4024)} of ?", t.Vm.SelectionText);
         Assert.Equal("Total size unknown", t.Vm.SelectionToolTip);
-        Localizer.Apply(AppLanguage.Italian);
+        Localizer.Apply("it");
     });
 
     [Fact]

@@ -277,8 +277,8 @@ public sealed class InstallerTests : IDisposable
             store.SaveSettings(settings);
             Assert.True(store.LoadSettings().PortableBrowserHost);
         }
-        Assert.Equal(AppLanguage.Automatic, DownloadStore.LanguageOf(path));
-        Assert.Equal(AppLanguage.Automatic, DownloadStore.LanguageOf(Path.Combine(_dir, "missing.db")));
+        Assert.Equal("auto", DownloadStore.LanguageOf(path));
+        Assert.Equal("auto", DownloadStore.LanguageOf(Path.Combine(_dir, "missing.db")));
     }
 
     [Theory]

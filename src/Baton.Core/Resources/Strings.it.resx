@@ -695,7 +695,7 @@ L'estensione che hai continua a funzionare. Per aggiornarla esegui l'installer d
   <data name="ImportSettingsName" xml:space="preserve"><value>Impostazioni (senza password, programmi e indirizzo di aggiornamento)</value></data>
   <data name="ImportSummary" xml:space="preserve"><value>{0}: {1} elementi, {2} già presenti, {3} non validi. Scegli cosa importare.</value></data>
   <data name="ImportTitle" xml:space="preserve"><value>Importa</value></data>
-  <data name="LanguageAutomatic" xml:space="preserve"><value>Automatica (lingua di Windows)</value></data>
+  <data name="LanguageAutomaticNamed" xml:space="preserve"><value>Automatica ({0})</value></data>
   <data name="LegacyAppRunning" xml:space="preserve"><value>DownloadManager (il nome di Baton fino alla 1.1) è ancora aperto. Chiudilo (icona nell'area di notifica › Esci) e avvia di nuovo Baton: download e impostazioni passeranno a Baton.</value></data>
   <data name="LegendActive" xml:space="preserve"><value>Connessione attiva</value></data>
   <data name="LegendDone" xml:space="preserve"><value>Scaricato</value></data>

@@ -77,13 +77,13 @@ public sealed partial class DownloadStore : IDisposable
     }
 
     /// <summary>
-    /// The interface language, read without opening the store, for the messages shown before the app starts (a database
-    /// that is missing, locked or damaged means automatic).
+    /// The interface language as stored (see <see cref="AppSettings.Language"/>), read without opening the store, for the
+    /// messages shown before the app starts (a database that is missing, locked or damaged means automatic).
     /// </summary>
-    public static AppLanguage LanguageOf(string databasePath)
+    public static string LanguageOf(string databasePath)
     {
         if (!File.Exists(databasePath))
-            return AppLanguage.Automatic;
+            return UiLanguage.Automatic;
         try
         {
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -92,11 +92,11 @@ public sealed partial class DownloadStore : IDisposable
             using var command = db.CreateCommand();
             command.CommandText = "SELECT value FROM settings WHERE key = $k;";
             command.Parameters.AddWithValue("$k", nameof(AppSettings.Language));
-            return UiLanguage.Parse(command.ExecuteScalar() as string);
+            return command.ExecuteScalar() as string ?? UiLanguage.Automatic;
         }
         catch (SqliteException)
         {
-            return AppLanguage.Automatic;
+            return UiLanguage.Automatic;
         }
     }
 
@@ -904,7 +904,7 @@ public sealed partial class DownloadStore : IDisposable
                     case nameof(AppSettings.ToolbarSmallIcons): settings.ToolbarSmallIcons = value == "1"; break;
                     case nameof(AppSettings.ToolbarShowText): settings.ToolbarShowText = value == "1"; break;
                     case nameof(AppSettings.Theme) when Enum.TryParse<AppTheme>(value, out var theme): settings.Theme = theme; break;
-                    case nameof(AppSettings.Language): settings.Language = UiLanguage.Parse(value); break;
+                    case nameof(AppSettings.Language): settings.Language = value; break;
                     case nameof(AppSettings.PortableBrowserHost): settings.PortableBrowserHost = value switch { "1" => true, "0" => false, _ => null }; break;
                 }
             }
@@ -937,7 +937,7 @@ public sealed partial class DownloadStore : IDisposable
             [nameof(AppSettings.ConfirmBrowserDownloads)] = settings.ConfirmBrowserDownloads ? "1" : "0",
             [nameof(AppSettings.NotifyOnCompletion)] = settings.NotifyOnCompletion ? "1" : "0",
             [nameof(AppSettings.Theme)] = settings.Theme.ToString(),
-            [nameof(AppSettings.Language)] = settings.Language.ToString(),
+            [nameof(AppSettings.Language)] = settings.Language,
             [nameof(AppSettings.PortableBrowserHost)] = settings.PortableBrowserHost switch { true => "1", false => "0", null => "" },
             [nameof(AppSettings.GlobalQuotaMBPerHour)] = settings.GlobalQuotaMBPerHour.ToString(CultureInfo.InvariantCulture),
             [nameof(AppSettings.CloseToTray)] = settings.CloseToTray ? "1" : "0",

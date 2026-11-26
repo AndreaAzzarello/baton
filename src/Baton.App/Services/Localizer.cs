@@ -31,10 +31,12 @@ public static class Localizer
     /// Sets the culture of every thread, for texts and formats; returns false when nothing changed. Enough for the browser
     /// host, which shows no window (and so does not load WPF for it).
     /// </summary>
-    public static bool SetCulture(AppLanguage choice)
+    public static bool SetCulture(string? choice)
     {
-        var formats = UiLanguage.Resolve(choice, WindowsLanguage, WindowsFormat);
-        var texts = Pseudo ? CultureInfo.GetCultureInfo("qps-ploc") : formats;
+        // The texts follow the language chosen, the formats Windows' regional format when it belongs to that language
+        // (pt-BR texts are never looked up under pt-PT because of the regional format).
+        var (resolved, formats) = UiLanguage.Resolve(choice, WindowsLanguage, WindowsFormat);
+        var texts = Pseudo ? CultureInfo.GetCultureInfo("qps-ploc") : resolved;
         if (Strings.Culture is { } previous && previous.Name == texts.Name && Current.Name == formats.Name)
             return false;
         CultureInfo.DefaultThreadCurrentCulture = formats;
@@ -55,7 +57,7 @@ public static class Localizer
     /// <see cref="SetCulture"/>, then the windows: at the first call the default of every new window, later the texts and
     /// formats of the open ones. Returns false when nothing changed.
     /// </summary>
-    public static bool Apply(AppLanguage choice)
+    public static bool Apply(string? choice)
     {
         var changed = SetCulture(choice);
         if (!_windowsHooked)

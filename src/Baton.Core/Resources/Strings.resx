@@ -695,7 +695,7 @@ The extension you have keeps working. To update it, run the {0} installer or ext
   <data name="ImportSettingsName" xml:space="preserve"><value>Settings (without passwords, programs and update address)</value></data>
   <data name="ImportSummary" xml:space="preserve"><value>{0}: {1} items, {2} already present, {3} invalid. Choose what to import.</value></data>
   <data name="ImportTitle" xml:space="preserve"><value>Import</value></data>
-  <data name="LanguageAutomatic" xml:space="preserve"><value>Automatic (language of Windows)</value></data>
+  <data name="LanguageAutomaticNamed" xml:space="preserve"><value>Automatic ({0})</value></data>
   <data name="LegacyAppRunning" xml:space="preserve"><value>DownloadManager (Baton's name up to 1.1) is still open. Close it (notification area icon › Exit) and start Baton again: downloads and settings will move to Baton.</value></data>
   <data name="LegendActive" xml:space="preserve"><value>Active connection</value></data>
   <data name="LegendDone" xml:space="preserve"><value>Downloaded</value></data>

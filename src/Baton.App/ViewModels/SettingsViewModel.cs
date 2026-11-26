@@ -68,7 +68,9 @@ public sealed class SettingsViewModel : ObservableObject
         ConfirmBrowserDownloads = current.ConfirmBrowserDownloads;
         NotifyOnCompletion = current.NotifyOnCompletion;
         Theme = current.Theme;
-        LanguageChoice = Languages.First(l => l.Value == current.Language);
+        Languages = BuildLanguages();
+        var stored = UiLanguage.Normalize(current.Language);
+        LanguageChoice = _shownLanguage = Languages.FirstOrDefault(l => l.Value == stored) ?? Languages[0];
         PortableBrowserHost = current.PortableBrowserHost == true;
         DuplicateActionChoice = DuplicateActions.First(a => a.Value == current.DuplicateAction);
         RememberRemovedForDuplicates = current.RememberRemovedForDuplicates;
@@ -382,15 +384,28 @@ public sealed class SettingsViewModel : ObservableObject
     public string GlobalQuota { get; set; }
     public AppTheme Theme { get; set; }
 
-    /// <summary>Each language by its own name, so it can be found whatever the current one.</summary>
-    public IReadOnlyList<Choice<AppLanguage>> Languages { get; } =
-    [
-        new(AppLanguage.Automatic, Strings.LanguageAutomatic),
-        new(AppLanguage.English, "English"),
-        new(AppLanguage.Italian, "Italiano"),
-    ];
+    /// <summary>
+    /// "Automatic (the language Windows gives)", then every language the app has by its own name, in alphabetical order, so
+    /// each one can be found whatever the current language is. No flags: a flag is a country, not a language.
+    /// </summary>
+    public IReadOnlyList<Choice<string>> Languages { get; }
 
-    public Choice<AppLanguage> LanguageChoice { get; set; }
+    public Choice<string> LanguageChoice { get; set; }
+
+    // The entry shown when the window opened: a stored language the app does not have (or an old "Italian") shows as another
+    // entry, but the stored value is only replaced when the user picks a different one, never by saving something else.
+    private readonly Choice<string> _shownLanguage;
+
+    private static IReadOnlyList<Choice<string>> BuildLanguages()
+    {
+        var automatic = UiLanguage.FromWindows(Localizer.WindowsLanguage, UiLanguage.Available);
+        return
+        [
+            new(UiLanguage.Automatic, string.Format(CultureInfo.CurrentCulture, Strings.LanguageAutomaticNamed, UiLanguage.NativeName(automatic))),
+            .. UiLanguage.Available.Select(code => new Choice<string>(code, UiLanguage.NativeName(code)))
+                .OrderBy(choice => choice.Text, StringComparer.InvariantCultureIgnoreCase),
+        ];
+    }
 
     // One property per radio button keeps the XAML free of converters.
     public bool ThemeSystem { get => Theme == AppTheme.System; set { if (value) Theme = AppTheme.System; } }
@@ -663,7 +678,9 @@ public sealed class SettingsViewModel : ObservableObject
             result.FfmpegPath = FfmpegPath.Trim();
             result.NotifyOnCompletion = NotifyOnCompletion;
             result.Theme = Theme;
-            result.Language = LanguageChoice.Value;
+            // result is a copy of the settings as they were: the language changes only when another entry was picked
+            if (!ReferenceEquals(LanguageChoice, _shownLanguage))
+                result.Language = LanguageChoice.Value;
             if (IsPortable)
                 result.PortableBrowserHost = PortableBrowserHost == (_original.PortableBrowserHost == true) ? _original.PortableBrowserHost : PortableBrowserHost; // untouched: not asked stays not asked
             result.CloseToTray = CloseToTray;

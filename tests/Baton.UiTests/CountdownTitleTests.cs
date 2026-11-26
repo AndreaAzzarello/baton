@@ -8,9 +8,9 @@ namespace Baton.UiTests;
 public sealed class CountdownTitleTests
 {
     [Theory]
-    [InlineData(AppLanguage.English, "Queue finished", "shortly")]
-    [InlineData(AppLanguage.Italian, "Coda finita", "tra poco")]
-    public void WhenAClickIsNeeded_TheTitleIsNeutral_NotShortly(AppLanguage language, string expected, string countdownWord)
+    [InlineData("en", "Queue finished", "shortly")]
+    [InlineData("it", "Coda finita", "tra poco")]
+    public void WhenAClickIsNeeded_TheTitleIsNeutral_NotShortly(string language, string expected, string countdownWord)
     {
         try
         {
@@ -23,7 +23,7 @@ public sealed class CountdownTitleTests
         }
         finally
         {
-            Localizer.Apply(AppLanguage.Italian); // what the other UI tests expect
+            Localizer.Apply("it"); // what the other UI tests expect
         }
     }
 }
