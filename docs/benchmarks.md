@@ -303,3 +303,17 @@ Columns: **spread** = (max - min) / median, **MAD** = median absolute deviation 
 e6 engine-new (continuity check, same session conditions as the curl rows): 15 rounds, median 4.51, 4.28-4.65
 
 The 500 MB figures for the README are measured in step 4, not here.
+
+## Size of an interface language (1.5, step 5)
+
+What one more language costs in `Baton.exe`, measured on a throw-away worktree of the commit that adds the selector (`b2ec095`), Release,
+`dotnet publish src\Baton.App -c Release -r win-x64` (self-contained, single file), one run each (the output is deterministic):
+
+| Languages built | `Baton.exe` (bytes) |
+|---|---|
+| `en` + `it` (as shipped) | 165,854,844 |
+| `en` alone (`Strings.it.resx` removed, `languages.props` set to `en`) | 165,061,341 |
+| Difference: the Italian satellite, 1,182 texts | 793,503 (775 KiB, 0.48 %) |
+
+A translation with fewer texts costs a little less. The lite build (step 3) is measured there. The figure is of the plain `publish`
+command: the release packages come from `tools/build-packages.ps1` and are not compared with it here.

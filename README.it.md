@@ -107,13 +107,25 @@ dopo che hai verificato la firma (sezione seguente). Vedi la [policy di firma de
 
 ### Lingua dell'interfaccia
 
-L'app è in **italiano** e **inglese**. In **Automatica** (predefinita) segue la lingua di Windows: italiano se Windows è in
-italiano, inglese con qualsiasi altra lingua. Si sceglie in **Impostazioni › Generale › Lingua** (Automatica / English /
-Italiano) e vale subito, senza riavviare: finestre, menu, barra degli strumenti, area di notifica, messaggi ed errori del
-motore. Date, ore, numeri e dimensioni seguono la lingua scelta: il formato regionale di Windows se è di quella lingua
-(per esempio it-CH o en-GB), altrimenti quello abituale (it-IT, en-US). I nomi predefiniti salvati nel database (categorie
-predefinite, Coda principale) seguono la lingua finché non li rinomini. L'estensione segue la lingua del browser, con gli
+L'app è in **italiano** e **inglese**, e può averne altre (vedi «Tradurre» sotto). In **Automatica** (predefinita) segue la lingua
+di Windows se Baton la ha (anche come lingua madre: pt-BR cade su pt), altrimenti l'inglese; oggi, italiano se Windows è in italiano,
+inglese con qualsiasi altra lingua. Si sceglie in **Impostazioni › Generale › Lingua**: la prima voce è «Automatica (lingua)» e
+indica la lingua che darebbe, poi vengono le lingue con il loro nome (English, Italiano…), in ordine alfabetico. Vale subito, senza
+riavviare: finestre, menu, barra degli strumenti, area di notifica, messaggi ed errori del motore. Date, ore, numeri e dimensioni
+seguono la lingua scelta: il formato regionale di Windows se è di quella lingua (per esempio it-CH o en-GB), altrimenti quello
+abituale (it-IT, en-US). I nomi predefiniti salvati nel database (categorie predefinite, Coda principale) seguono la lingua finché
+non li rinomini. Se la lingua salvata non c'è più (per esempio una traduzione tolta in un aggiornamento), la finestra mostra
+Automatica e l'app la usa; la scelta resta salvata finché non ne scegli un'altra. L'estensione segue la lingua del browser, con gli
 stessi termini dell'app. L'installer è in italiano o inglese secondo la lingua di Windows.
+
+#### Tradurre
+
+I testi stanno in `locales/app/<codice>.json` (app) e `locales/extension/<codice>.json` (estensione), un file per lingua con un
+blocco `_meta` (`status`: `draft` o `complete`; `source`: `human`, `machine` o `machine-reviewed`). I generatori
+`tools/make_resx.py` e `tools/make_locales.py` producono le risorse solo delle lingue `complete`; all'italiano non può mancare nulla,
+alle altre lingue fino al 5 % dei testi: ciò che manca si vede in inglese. Una lingua nuova sono due file e nessun codice, e entra
+in una release solo dopo la revisione di chi mantiene il progetto; le traduzioni automatiche restano `draft`. Ogni lingua pesa circa
+0,8 MB in più su `Baton.exe`. La guida passo per passo è «Tradurre Baton» in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Estensione del browser
 

@@ -188,8 +188,9 @@ Details in [ROADMAP.md](ROADMAP.md); ideas and votes in [Discussions](https://gi
   [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 **Translations welcome**: the texts of the app and of the extension are JSON files in [`locales/`](locales), one per
-language, turned into resources by [`tools/make_resx.py`](tools/make_resx.py) and [`tools/make_locales.py`](tools/make_locales.py)
-(see CONTRIBUTING).
+language, turned into resources by [`tools/make_resx.py`](tools/make_resx.py) and [`tools/make_locales.py`](tools/make_locales.py).
+A new language is two files and no code; "Translating Baton" in [CONTRIBUTING](CONTRIBUTING.md#translating-baton) explains how.
+The app is in English and Italian today.
 
 ## Brand and license
 

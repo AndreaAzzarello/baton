@@ -4,6 +4,26 @@ Versioni di Baton (app ed estensione), che fino alla 1.1 si chiamava **DownloadM
 [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/); numerazione [SemVer](https://semver.org/lang/it/). Le date sono
 quelle dei commit.
 
+## [1.5.0] — in preparazione
+
+«Velocità e lancio» (le altre voci della 1.5 si aggiungono qui man mano che sono pronte).
+
+- **Traduzioni della comunità senza toccare il codice.** I testi dell'app e dell'estensione stanno in `locales/app/<codice>.json` e
+  `locales/extension/<codice>.json`; una lingua `complete` diventa risorsa dell'app e cartella `_locales`, una `draft` no. Una lingua
+  nuova sono due file e due comandi (`tools/make_resx.py`, `tools/make_locales.py`); le chiavi che mancano si vedono in inglese, ma una
+  lingua completa ne ha almeno il 95 % (l'italiano tutte), con segnaposto uguali all'inglese, senza HTML né script e con i limiti degli
+  store per nome e descrizione dell'estensione. La guida è «Tradurre Baton» in CONTRIBUTING; ogni lingua pesa circa 0,8 MB in più.
+  I file generati (`Strings*.resx`, `_locales`) sono identici a prima: oggi l'app è ancora in italiano e inglese.
+- **Impostazioni › Lingua**: «Automatica (lingua)» in cima, indicando quale lingua darebbe, poi le lingue col loro nome, in ordine
+  alfabetico. «Automatica» sceglie la lingua di Windows se Baton la ha (anche come lingua madre: pt-BR cade su pt), altrimenti
+  l'inglese; i testi seguono la lingua scelta e le date il formato regionale di Windows solo se è di quella lingua.
+- La lingua è salvata come codice (`auto`, `it`, `pt-BR`…) e salvare altre impostazioni non la cambia mai; una lingua salvata che
+  l'app non ha mostra Automatica senza errori.
+  **Nota per chi torna indietro**: una 1.4.2 rimessa dopo la 1.5 non riconosce il codice salvato e usa Automatica (con Windows in
+  italiano non cambia nulla; chi aveva scelto una lingua diversa da quella di Windows la sceglie di nuovo). Il database non cambia.
+- Corretti i test che restavano sull'inglese o sull'italiano scritto a mano; la galleria delle finestre controlla ogni lingua
+  distribuita.
+
 ## [1.4.2] — 2026-11-17
 
 Terza tappa di «Automation»: il server MCP.

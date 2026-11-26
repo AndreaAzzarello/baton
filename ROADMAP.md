@@ -79,7 +79,9 @@ Off by default, with **your own API key**. Cookies, passwords and form data are 
 - **Archive auto-extraction** after the download.
 - **Statistics**: what was downloaded, when, at what speed (kept on your computer).
 - The extension on the **browser stores** (Chrome Web Store, Edge Add-ons, Firefox Add-ons).
-- More **interface languages**.
+- More **interface languages**: the machinery is in 1.5 (`locales/*.json`, see CONTRIBUTING), which languages ship depends on contributions the
+  author has reviewed. Not covered yet: `batonctl` and the installer have their own English and Italian texts (the CLI picks the language from
+  Windows with its own code, because it is built without culture data).
 - **HTTP/2 and HTTP/3** for downloads (they put every segment on one connection, which is what per-connection speed limits punish), and a short
   **DNS cache** (Windows already caches).
 - HLS/DASH downloads (`MediaJob`) sharing the engine's retry, `Retry-After` and checkpoint code.
@@ -111,7 +113,8 @@ Dove va Baton, senza date: ogni punto esce quando è pronto, provato e firmato. 
   assistiti, nomi dei file intelligenti, spiegazione degli errori in parole semplici. Spenta all'inizio, con la tua chiave
   API; cookie e password mai inviati.
 - **Exploring**: download da più mirror e Metalink, estrazione automatica degli archivi,
-  statistiche, estensioni negli store dei browser, altre lingue, HTTP/2 e HTTP/3 per i download, cache DNS, HLS/DASH sul motore
+  statistiche, estensioni negli store dei browser, altre lingue (il meccanismo è nella 1.5; restano da tradurre `batonctl` e l'installer, che
+  hanno testi propri in inglese e italiano), HTTP/2 e HTTP/3 per i download, cache DNS, HLS/DASH sul motore
   comune, connessioni adattive: da riprovare solo con prove su server reali (slow start vero); 2.x multipiattaforma (interfaccia su Avalonia, poi Linux e
   forse macOS).
 
