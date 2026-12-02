@@ -531,6 +531,11 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand RestorePreviousCommand { get; }
     public string CurrentVersionText => string.Format(CultureInfo.CurrentCulture, Strings.SettingsUpdateCurrent, App.AppVersion);
 
+    /// <summary>Which build this is: the full one, or the lite one that needs the shared .NET Desktop Runtime.</summary>
+    public string BuildVariantText => AppFlavor.Current?.LiteMajor is { } major
+        ? string.Format(CultureInfo.CurrentCulture, Strings.SettingsUpdateVariantLite, major)
+        : Strings.SettingsUpdateVariantFull;
+
     // Network
 
     public static IReadOnlyList<Choice<ProxyType>> ProxyTypes { get; } =

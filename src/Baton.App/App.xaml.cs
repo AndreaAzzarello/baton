@@ -222,7 +222,7 @@ public partial class App : Application
             // Up and running: the previous version, waiting as a watcher, may stop.
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, UpdateService.MarkStarted);
             if (e.Args.Contains(UpdateService.RolledBackArgument))
-                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => dialogs.ShowError(Strings.UpdateRolledBack, Strings.UpdateTitle));
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => dialogs.ShowError(AppFlavor.IsLite ? Strings.UpdateRolledBackLite : Strings.UpdateRolledBack, Strings.UpdateTitle));
             else // once committed: an update made by 1.3.2 or earlier left the extension next to the program at its old version
                 Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => updates.RepairExtensionAsync(service.Settings.UpdateUrl, interactive: false));
         }

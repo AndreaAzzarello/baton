@@ -29,9 +29,24 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
-  <!-- dotnet publish -c Release -r win-x64 produces one self-contained exe -->
+  <!-- BatonFlavor: "full" (default, carries its own .NET) or "lite" (-p:BatonFlavor=lite, runs on the shared .NET Desktop Runtime).
+       The build writes what its program is called in a release (Baton.exe or Baton-lite-net<major>.exe): the app reads it to pick
+       its own updates, and the lite one says so in its file description, which the updater checks on the downloaded program. -->
+  <PropertyGroup>
+    <BatonFlavor Condition="'$(BatonFlavor)' == ''">full</BatonFlavor>
+    <BatonRuntimeMajor>$([System.Text.RegularExpressions.Regex]::Match('$(TargetFramework)', '^net(\d+)').Groups[1].Value)</BatonRuntimeMajor>
+    <BatonUpdateAsset Condition="'$(BatonFlavor)' == 'lite'">Baton-lite-net$(BatonRuntimeMajor).exe</BatonUpdateAsset>
+    <BatonUpdateAsset Condition="'$(BatonFlavor)' != 'lite'">Baton.exe</BatonUpdateAsset>
+    <AssemblyTitle Condition="'$(BatonFlavor)' == 'lite'">Baton lite</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BatonUpdateAsset" Value="$(BatonUpdateAsset)" />
+  </ItemGroup>
+
+  <!-- dotnet publish -c Release -r win-x64 produces one self-contained exe; with BatonFlavor=lite one framework-dependent exe -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
-    <SelfContained>true</SelfContained>
+    <SelfContained Condition="'$(BatonFlavor)' != 'lite'">true</SelfContained>
+    <SelfContained Condition="'$(BatonFlavor)' == 'lite'">false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <!-- Not compressed: a compressed bundle is unpacked into memory at every start (+125 MB of RAM for an app that stays open) -->

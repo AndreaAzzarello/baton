@@ -6,12 +6,44 @@ using System.Text.RegularExpressions;
 namespace Baton.Core.Updates;
 
 /// <summary>A newer version found at the update address; <paramref name="Extension"/> is null for a release without the extension's package (before 1.3.3).</summary>
-public sealed record UpdateInfo(Version Version, string Notes, Uri Download, string Sha256, string Name, ExtensionAsset? Extension = null);
+public sealed record UpdateInfo(Version Version, string Notes, Uri Download, string Sha256, string Name, ExtensionAsset? Extension = null,
+    UpdateTarget? Target = null);
 
-public sealed class UpdateException(string message, Exception? inner = null, bool unverifiable = false) : Exception(message, inner)
+/// <summary>What is wrong when a check or an update does not go through.</summary>
+public enum UpdateProblem
 {
+    /// <summary>The ordinary case: an error to show when the user asked, to log otherwise.</summary>
+    Failed,
+
+    /// <summary>A newer version exists but cannot be verified (no SHA-256, no valid signature, a file that is not this build's): told even after an automatic check, once per release.</summary>
+    Unverifiable,
+
+    /// <summary>A newer version exists but not for this build (a release without the lite build, or one for another .NET): told even after an automatic check, once per release.</summary>
+    NotForThisVariant,
+}
+
+public sealed class UpdateException : Exception
+{
+    public UpdateException(string message, Exception? inner = null, bool unverifiable = false)
+        : this(message, unverifiable ? UpdateProblem.Unverifiable : UpdateProblem.Failed, inner)
+    {
+    }
+
+    public UpdateException(string message, UpdateProblem problem, Exception? inner = null) : base(message, inner) => Problem = problem;
+
+    public UpdateProblem Problem { get; }
+
     /// <summary>A newer version exists but cannot be verified (no SHA-256): the user is told even after an automatic check.</summary>
-    public bool Unverifiable { get; } = unverifiable;
+    public bool Unverifiable => Problem == UpdateProblem.Unverifiable;
+
+    /// <summary>The release the problem is about, when known.</summary>
+    public Version? Release { get; init; }
+
+    /// <summary>Whether an automatic check says it (once per <see cref="ReportKey"/>) instead of staying silent.</summary>
+    public bool ToldAfterAutomaticCheck => Problem != UpdateProblem.Failed;
+
+    /// <summary>What "told once" is remembered by: the kind of problem and the release, not the wording (a change of language is not a new problem).</summary>
+    public string ReportKey => Release is { } release ? $"{Problem}:{release.ToString(3)}" : $"{Problem}:{Message}";
 }
 
 /// <summary>
@@ -32,7 +64,7 @@ public static partial class UpdateChecker
     private const int MaxSignatureBytes = 4 * 1024;
 
     /// <param name="keys">The accepted signing keys; the ones built into the app when null (tests pass their own).</param>
-    public static async Task<UpdateInfo?> CheckAsync(HttpClient http, string address, Version current, CancellationToken ct,
+    public static async Task<UpdateInfo?> CheckAsync(HttpClient http, string address, Version current, UpdateTarget target, CancellationToken ct,
         IReadOnlyList<ReleaseKey>? keys = null)
     {
         keys ??= UpdateSignature.Trusted;
@@ -43,8 +75,8 @@ public static partial class UpdateChecker
         var version = ParseVersion(Text(root, gitHub ? "tag_name" : "version")) ?? throw new UpdateException(Resources.Strings.UpdateErrorNoRelease);
         if (version <= Normalize(current))
             return null;
-        var update = gitHub ? await FromGitHubAsync(http, root, version, keys, ct) : FromManifest(root, url, version, keys);
-        return update with { Extension = await ExtensionOfAsync(http, root, gitHub, url, version, ct) };
+        var update = gitHub ? await FromGitHubAsync(http, root, version, target, keys, ct) : FromManifest(root, url, version, target, keys);
+        return update with { Extension = await ExtensionOfAsync(http, root, gitHub, url, version, ct), Target = target };
     }
 
     /// <summary>
@@ -126,46 +158,85 @@ public static partial class UpdateChecker
         }
     }
 
-    private static UpdateInfo FromManifest(JsonElement root, Uri baseUrl, Version version, IReadOnlyList<ReleaseKey> keys)
+    /// <summary>
+    /// The manifest keeps the full build at its top level, as every version since 1.1 reads it (older versions ignore what they do not
+    /// know); the lite build is "variants.lite" with its own url, sha256 and signature, under the top level's version and notes.
+    /// A build takes only its own entry and only a program with its own name: there is no fallback from one build to the other.
+    /// </summary>
+    private static UpdateInfo FromManifest(JsonElement root, Uri baseUrl, Version version, UpdateTarget target, IReadOnlyList<ReleaseKey> keys)
     {
-        var download = Text(root, "url") is { } link && Uri.TryCreate(baseUrl, link, out var u) ? Allowed(u.AbsoluteUri) : null;
-        var sha = Text(root, "sha256")?.Trim().ToLowerInvariant();
+        var entry = root;
+        if (target.IsLite
+            && !(root.TryGetProperty("variants", out var variants) && variants.ValueKind == JsonValueKind.Object
+                 && variants.TryGetProperty("lite", out entry) && entry.ValueKind == JsonValueKind.Object))
+            throw NoLite(version);
+        var download = Text(entry, "url") is { } link && Uri.TryCreate(baseUrl, link, out var u) ? Allowed(u.AbsoluteUri) : null;
+        var sha = Text(entry, "sha256")?.Trim().ToLowerInvariant();
         if (download is null || sha is null || !IsSha256(sha))
-            throw new UpdateException(Resources.Strings.UpdateErrorNoHash, unverifiable: true);
-        var name = Path.GetFileName(download.AbsolutePath);
-        CheckSignature(Text(root, "signature"), "\"signature\"", version, name, sha, keys);
+            throw new UpdateException(Resources.Strings.UpdateErrorNoHash, unverifiable: true) { Release = version };
+        // The last segment of the address, unescaped: what the program is called in the release, and so what the signature covers.
+        var name = Uri.UnescapeDataString(Path.GetFileName(download.AbsolutePath));
+        if (!target.Accepts(name))
+            throw WrongVariant(name, version);
+        CheckSignature(Text(entry, "signature"), "\"signature\"", version, target.IsLite ? target.AssetName : name, sha, keys);
         return new UpdateInfo(version, Text(root, "notes") ?? "", download, sha, name);
     }
+
+    private static UpdateException NoLite(Version version) =>
+        new(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorNoLite, version.ToString(3)), UpdateProblem.NotForThisVariant) { Release = version };
+
+    private static UpdateException WrongVariant(string name, Version version) =>
+        new(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorWrongVariant, name), UpdateProblem.Unverifiable) { Release = version };
+
+    /// <summary>The lite build is not in the release: say which .NET its lite build is for when it has one for another, else that it has none.</summary>
+    private static UpdateException LiteMissing(Version version, UpdateTarget target, IEnumerable<string> assetNames) =>
+        assetNames.Select(UpdateTarget.LiteMajorOf).Where(m => m is not null && m != target.LiteMajor).Max() is { } other
+            ? new UpdateException(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorLiteRuntime, version.ToString(3), other),
+                UpdateProblem.NotForThisVariant) { Release = version }
+            : NoLite(version);
 
     /// <summary>Refuses an update whose signature is missing, or is not a valid one by an accepted key.</summary>
     private static void CheckSignature(string? signatures, string where, Version version, string file, string sha, IReadOnlyList<ReleaseKey> keys)
     {
         if (string.IsNullOrWhiteSpace(signatures))
             throw new UpdateException(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorNoSignature, where, version.ToString(3)),
-                unverifiable: true);
+                UpdateProblem.Unverifiable) { Release = version };
         if (!UpdateSignature.Verify(signatures, version, file, sha, keys))
             throw new UpdateException(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorBadSignature, version.ToString(3)),
-                unverifiable: true);
+                UpdateProblem.Unverifiable) { Release = version };
     }
 
-    private static async Task<UpdateInfo> FromGitHubAsync(HttpClient http, JsonElement root, Version version, IReadOnlyList<ReleaseKey> keys,
-        CancellationToken ct)
+    /// <summary>
+    /// The program of <paramref name="target"/> in a GitHub release, by its exact name: "Baton.exe" (or the old "DownloadManager.exe") for
+    /// the full build, "Baton-lite-net&lt;major&gt;.exe" for the lite one. No other .exe is ever taken (an installer, the command line,
+    /// the other build), and the lite build never falls back to the full one.
+    /// </summary>
+    private static async Task<UpdateInfo> FromGitHubAsync(HttpClient http, JsonElement root, Version version, UpdateTarget target,
+        IReadOnlyList<ReleaseKey> keys, CancellationToken ct)
     {
         var notes = Text(root, "body") ?? "";
         var assets = Assets(root);
-        var exe = assets.FirstOrDefault(a => a.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase));
-        if (exe.Url is null)
-            exe = assets.FirstOrDefault(a => a.Name.Equals(LegacyExeName, StringComparison.OrdinalIgnoreCase));
-        if (exe.Url is null)
-            exe = assets.FirstOrDefault(a => a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+        (string Name, string? Url) exe;
+        if (target.IsLite)
+        {
+            exe = assets.FirstOrDefault(a => string.Equals(a.Name, target.AssetName, StringComparison.Ordinal));
+            if (exe.Url is null || Allowed(exe.Url) is null)
+                throw LiteMissing(version, target, assets.Select(a => a.Name));
+        }
+        else
+        {
+            exe = assets.FirstOrDefault(a => a.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase));
+            if (exe.Url is null)
+                exe = assets.FirstOrDefault(a => a.Name.Equals(LegacyExeName, StringComparison.OrdinalIgnoreCase));
+        }
         if (exe.Url is null || Allowed(exe.Url) is not { } download)
-            throw new UpdateException(Resources.Strings.UpdateErrorNoExe);
+            throw new UpdateException(Resources.Strings.UpdateErrorNoExe) { Release = version };
 
         // The hash comes only from the "<exe>.sha256" asset.
         var sha = await AssetTextAsync(http, assets, exe.Name + ".sha256", 4 * 1024, ct) is { } shaText ? ShaFromAsset(shaText, exe.Name) : null;
         if (sha is null)
             throw new UpdateException(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorNoShaAsset, exe.Name + ".sha256", version.ToString(3)),
-                unverifiable: true);
+                UpdateProblem.Unverifiable) { Release = version };
 
         var signatures = await AssetTextAsync(http, assets, exe.Name + ".sig", MaxSignatureBytes, ct);
         CheckSignature(signatures, exe.Name + ".sig", version, exe.Name, sha, keys);
@@ -296,6 +367,29 @@ public static class UpdateInstaller
         await using var check = File.OpenRead(file);
         if (check.ReadByte() != 'M' || check.ReadByte() != 'Z')
             throw new UpdateException(Resources.Strings.UpdateErrorNotProgram);
+    }
+
+    /// <summary>
+    /// The downloaded program is the version and the build that was offered: its file version is <paramref name="update"/>'s and its
+    /// description says lite exactly when the target is lite. A program of another build (a lite one signed under the wrong name, say)
+    /// is never put in place, whatever its hash says.
+    /// </summary>
+    public static void CheckDownloaded(string file, UpdateInfo update)
+    {
+        var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(file);
+        CheckDownloaded(VersionOf(file), info.FileDescription, update);
+    }
+
+    /// <summary>The checks of <see cref="CheckDownloaded(string, UpdateInfo)"/> on what the file says about itself.</summary>
+    public static void CheckDownloaded(Version fileVersion, string? description, UpdateInfo update)
+    {
+        var lite = string.Equals(description, UpdateTarget.LiteFileDescription, StringComparison.Ordinal);
+        var target = update.Target ?? UpdateTarget.Full;
+        if (lite != target.IsLite || fileVersion != update.Version)
+            throw new UpdateException(string.Format(CultureInfo.CurrentCulture, Resources.Strings.UpdateErrorWrongVariant, update.Name), UpdateProblem.Unverifiable)
+            {
+                Release = update.Version,
+            };
     }
 
     /// <summary>Renames the running executable to ".old" and puts the verified update in its place.</summary>

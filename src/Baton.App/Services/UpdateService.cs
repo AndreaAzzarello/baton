@@ -52,22 +52,32 @@ public sealed class UpdateService(DownloadService service, IDialogService dialog
                 dialogs.Inform(Strings.ErrorUpdateUrlMissing, Strings.UpdateTitle);
             return;
         }
+        if (AppFlavor.Current is not { } target)
+        {
+            // The build's label (lite) and how it really runs disagree: it could pick the wrong program, so it picks none.
+            Log.Warning("update", "the build's variant does not match how it runs: no update");
+            if (interactive)
+                dialogs.ShowError(string.Format(CultureInfo.CurrentCulture, Strings.UpdateErrorWrongVariant, UpdateChecker.ExeName), Strings.UpdateTitle);
+            return;
+        }
         UpdateInfo? update;
         try
         {
             using var http = service.Network.CreateHttpClient();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            update = await UpdateChecker.CheckAsync(http, address.Trim(), Version.Parse(App.AppVersion), timeout.Token);
+            update = await UpdateChecker.CheckAsync(http, address.Trim(), Version.Parse(App.AppVersion), target, timeout.Token);
         }
         catch (Exception ex) when (ex is UpdateException or HttpRequestException or OperationCanceledException or IOException)
         {
             Log.Warning("update", $"check failed: {ex.Message}");
-            if (ex is UpdateException { Unverifiable: true })
+            if (ex is UpdateException { ToldAfterAutomaticCheck: true } told)
             {
-                // A newer version that cannot be verified: the check worked, the release is what is wrong. The automatic
-                // check says it once per release, not at every start.
-                if (interactive || FirstReport(ex.Message))
+                // A newer version that cannot be verified, or that has no build for this one: the check worked, the release is what
+                // is wrong. The automatic check says it once per release, not at every start.
+                if (interactive || FirstReport(told.ReportKey))
                     dialogs.ShowError(ex.Message, Strings.UpdateTitle);
+                if (told.Problem == UpdateProblem.NotForThisVariant)
+                    await RepairExtensionAsync(address, interactive: false); // the extension next to the program is still looked after
             }
             else if (interactive)
             {
@@ -86,16 +96,16 @@ public sealed class UpdateService(DownloadService service, IDialogService dialog
         dialogs.ShowUpdate(new UpdateViewModel(update, App.AppVersion, (progress, ct) => InstallAsync(update, progress, ct)));
     }
 
-    /// <summary>True the first time this message is reported (remembered in the update folder).</summary>
-    private static bool FirstReport(string message)
+    /// <summary>True the first time this problem is reported (remembered in the update folder by kind and release, not by wording).</summary>
+    private static bool FirstReport(string key)
     {
         var file = Path.Combine(Folder, "reported");
         try
         {
-            if (File.Exists(file) && File.ReadAllText(file) == message)
+            if (File.Exists(file) && File.ReadAllText(file) == key)
                 return false;
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(file, message);
+            File.WriteAllText(file, key);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -107,11 +117,23 @@ public sealed class UpdateService(DownloadService service, IDialogService dialog
     private async Task InstallAsync(UpdateInfo update, IProgress<double> progress, CancellationToken ct)
     {
         var exe = InstalledExe ?? throw new UpdateException(Strings.UpdateNotInstalled);
+        // An update found for another build than this one is never installed (the check passes this build's own target).
+        if (update.Target is null || !update.Target.Equals(AppFlavor.Current))
+            throw new UpdateException(string.Format(CultureInfo.CurrentCulture, Strings.UpdateErrorWrongVariant, update.Name), UpdateProblem.Unverifiable);
         string verified;
         using (var http = service.Network.CreateHttpClient())
         {
             http.Timeout = Timeout.InfiniteTimeSpan; // a large file on a slow line; closing the window cancels it
             verified = await UpdateInstaller.DownloadAsync(http, update, Folder, progress, ct);
+        }
+        try
+        {
+            UpdateInstaller.CheckDownloaded(verified, update); // the file is the version and the build that was offered
+        }
+        catch (UpdateException)
+        {
+            File.Delete(verified);
+            throw;
         }
         // The extension is made ready before anything changes; a problem with it never stops the program's update.
         // One at a time: a repair still running shares the staging folder.

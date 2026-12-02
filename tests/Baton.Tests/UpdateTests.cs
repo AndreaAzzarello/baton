@@ -66,12 +66,12 @@ public sealed class UpdateTests : IAsyncLifetime
         var same = Serve("same.json", $$"""{ "version": "1.0", "url": "{{exeUrl}}", "sha256": "{{Sha(exe)}}" }""");
         var noHash = Serve("nohash.json", $$"""{ "version": "2.0.0", "url": "{{exeUrl}}" }""");
 
-        var info = await UpdateChecker.CheckAsync(_http, newer, Current, default, Keys);
+        var info = await UpdateChecker.CheckAsync(_http, newer, Current, UpdateTarget.Full, default, Keys);
         Assert.Equal(new Version(1, 1, 0), info!.Version);
         Assert.Contains("grabber", info.Notes);
-        Assert.Null(await UpdateChecker.CheckAsync(_http, same, Current, default, Keys));
-        await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, noHash, Current, default, Keys));
-        await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, "http://updates.example.com/latest.json", Current, default, Keys));
+        Assert.Null(await UpdateChecker.CheckAsync(_http, same, Current, UpdateTarget.Full, default, Keys));
+        await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, noHash, Current, UpdateTarget.Full, default, Keys));
+        await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, "http://updates.example.com/latest.json", Current, UpdateTarget.Full, default, Keys));
         Assert.Null(UpdateChecker.Allowed("http://user:pw@127.0.0.1/x"));
     }
 
@@ -105,10 +105,10 @@ public sealed class UpdateTests : IAsyncLifetime
             """);
         var without = Serve("release3.json", $$"""{ "tag_name": "v1.4.0", "body": "", "assets": [ { "name": "DownloadManager.exe", "browser_download_url": "{{exeUrl}}" } ] }""");
 
-        Assert.Equal(Sha(exe), (await UpdateChecker.CheckAsync(_http, withAsset, Current, default, Keys))!.Sha256);
+        Assert.Equal(Sha(exe), (await UpdateChecker.CheckAsync(_http, withAsset, Current, UpdateTarget.Full, default, Keys))!.Sha256);
         foreach (var refused in new[] { inNotes, without, sums, bad })
         {
-            var ex = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, refused, Current, default, Keys));
+            var ex = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, refused, Current, UpdateTarget.Full, default, Keys));
             Assert.True(ex.Unverifiable);
             Assert.Contains("DownloadManager.exe.sha256", ex.Message); // the message names what the release lacks
         }
@@ -116,8 +116,8 @@ public sealed class UpdateTests : IAsyncLifetime
         // A release that is not newer is never an error, even without its hash (no dialog at every start).
         var same = Serve("release6.json", $$"""{ "tag_name": "v1.0.0", "assets": [ { "name": "DownloadManager.exe", "browser_download_url": "{{exeUrl}}" } ] }""");
         var older = Serve("old.json", """{ "version": "0.9.0", "url": "http://elsewhere.example/x.exe" }""");
-        Assert.Null(await UpdateChecker.CheckAsync(_http, same, Current, default, Keys));
-        Assert.Null(await UpdateChecker.CheckAsync(_http, older, Current, default, Keys));
+        Assert.Null(await UpdateChecker.CheckAsync(_http, same, Current, UpdateTarget.Full, default, Keys));
+        Assert.Null(await UpdateChecker.CheckAsync(_http, older, Current, UpdateTarget.Full, default, Keys));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class UpdateTests : IAsyncLifetime
                                                {{(sig is null ? "" : $$""", { "name": "DownloadManager.exe.sig", "browser_download_url": "{{Serve(name + ".sig", sig, "text/plain")}}" }""")}} ] }
             """);
 
-        var missing = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Release("nosig.json", null), Current, default, Keys));
+        var missing = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Release("nosig.json", null), Current, UpdateTarget.Full, default, Keys));
         Assert.True(missing.Unverifiable); // told even after an automatic check
         Assert.Contains("DownloadManager.exe.sig", missing.Message);
         foreach (var (name, sig) in new[]
@@ -142,7 +142,7 @@ public sealed class UpdateTests : IAsyncLifetime
                      ("other-exe.json", Sign("1.2.0", "DownloadManager-arm64.exe", exe, Signer)),
                  })
         {
-            var ex = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Release(name, sig), Current, default, Keys));
+            var ex = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Release(name, sig), Current, UpdateTarget.Full, default, Keys));
             Assert.True(ex.Unverifiable);
             Assert.DoesNotContain(".sig", ex.Message); // present, but not valid: a different message
         }
@@ -158,11 +158,11 @@ public sealed class UpdateTests : IAsyncLifetime
 
         // A genuine 1.1.0 signature replayed under 9.9.9, or with another program's hash, is not valid.
         var signed110 = Sign("1.1.0", "DownloadManager.exe", exe, Signer);
-        Assert.NotNull(await UpdateChecker.CheckAsync(_http, Manifest("ok.json", "1.1.0", Sha(exe), signed110), Current, default, Keys));
+        Assert.NotNull(await UpdateChecker.CheckAsync(_http, Manifest("ok.json", "1.1.0", Sha(exe), signed110), Current, UpdateTarget.Full, default, Keys));
         foreach (var (name, version, sha) in new[] { ("replay.json", "9.9.9", Sha(exe)), ("swap.json", "1.1.0", Sha(FakeExe(14))) })
-            await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Manifest(name, version, sha, signed110), Current, default, Keys));
+            await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Manifest(name, version, sha, signed110), Current, UpdateTarget.Full, default, Keys));
         var unsigned = await Assert.ThrowsAsync<UpdateException>(() =>
-            UpdateChecker.CheckAsync(_http, Serve("none.json", $$"""{ "version": "1.1.0", "url": "{{exeUrl}}", "sha256": "{{Sha(exe)}}" }"""), Current, default, Keys));
+            UpdateChecker.CheckAsync(_http, Serve("none.json", $$"""{ "version": "1.1.0", "url": "{{exeUrl}}", "sha256": "{{Sha(exe)}}" }"""), Current, UpdateTarget.Full, default, Keys));
         Assert.Contains("\"signature\"", unsigned.Message);
     }
 
@@ -177,7 +177,7 @@ public sealed class UpdateTests : IAsyncLifetime
             var url = Serve($"rot{n++}.json", $$"""{ "version": "1.1.0", "url": "{{exeUrl}}", "sha256": "{{Sha(exe)}}", "signature": {{Json(Sign("1.1.0", "DownloadManager.exe", exe, signers))}} }""");
             try
             {
-                return await UpdateChecker.CheckAsync(_http, url, Current, default, appKeys) is not null;
+                return await UpdateChecker.CheckAsync(_http, url, Current, UpdateTarget.Full, default, appKeys) is not null;
             }
             catch (UpdateException)
             {
@@ -241,7 +241,7 @@ public sealed class UpdateTests : IAsyncLifetime
                                                { "name": "DownloadManager.exe.sha256", "browser_download_url": "{{shaUrl}}" },
                                                { "name": "DownloadManager.exe.sig", "browser_download_url": "{{sigUrl}}" } ] }
             """);
-        Assert.Equal(Sha(exe), (await UpdateChecker.CheckAsync(_http, release, Current, default, Keys))!.Sha256);
+        Assert.Equal(Sha(exe), (await UpdateChecker.CheckAsync(_http, release, Current, UpdateTarget.Full, default, Keys))!.Sha256);
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class UpdateTests : IAsyncLifetime
                 { "name": "Baton.exe.sha256", "browser_download_url": "{{Serve("b.sha256", $"{Sha(baton)}  Baton.exe\n", "text/plain")}}" },
                 { "name": "Baton.exe.sig", "browser_download_url": "{{Serve("b.sig", Sign("1.2.0", "Baton.exe", baton, Signer), "text/plain")}}" } ] }
             """);
-        var info = (await UpdateChecker.CheckAsync(_http, release, Current, default, Keys))!;
+        var info = (await UpdateChecker.CheckAsync(_http, release, Current, UpdateTarget.Full, default, Keys))!;
         Assert.Equal(("Baton.exe", Sha(baton)), (info.Name, info.Sha256));
 
         // A 1.1 app takes the first .exe of a release without DownloadManager.exe: Baton.exe, signed under that name.
@@ -357,7 +357,7 @@ public sealed class UpdateTests : IAsyncLifetime
                 { "name": "Baton.exe.sha256", "browser_download_url": "{{Serve("b2.sha256", $"{Sha(baton)}  Baton.exe\n", "text/plain")}}" },
                 { "name": "Baton.exe.sig", "browser_download_url": "{{Serve("b2.sig", Sign("1.2.0", "Baton.exe", baton, Signer), "text/plain")}}" } ] }
             """);
-        Assert.Equal("Baton.exe", (await UpdateChecker.CheckAsync(_http, batonOnly, Current, default, Keys))!.Name);
+        Assert.Equal("Baton.exe", (await UpdateChecker.CheckAsync(_http, batonOnly, Current, UpdateTarget.Full, default, Keys))!.Name);
     }
 
     [Fact]

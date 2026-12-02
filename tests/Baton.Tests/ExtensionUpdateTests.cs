@@ -211,11 +211,11 @@ public sealed class ExtensionUpdateTests : IAsyncLifetime
             return Serve($"p{withPackage}-release.json", $$"""{ "tag_name": "v1.3.3", "assets": [ {{string.Join(", ", assets)}} ] }""");
         }
 
-        var update = await UpdateChecker.CheckAsync(_http, Release(true), Old, default, Keys);
+        var update = await UpdateChecker.CheckAsync(_http, Release(true), Old, UpdateTarget.Full, default, Keys);
         Assert.Equal(Sha(package), update!.Extension!.Sha256);
         Assert.Contains(KeyOf(Signer).Id, update.Extension.Signatures);
 
-        var without = await UpdateChecker.CheckAsync(_http, Release(false), Old, default, Keys);
+        var without = await UpdateChecker.CheckAsync(_http, Release(false), Old, UpdateTarget.Full, default, Keys);
         Assert.NotNull(without); // the program is still offered
         Assert.Null(without!.Extension);
         var folder = ProgramFolder("1.3.2");
@@ -467,7 +467,7 @@ public sealed class ExtensionUpdateTests : IAsyncLifetime
         {
             var ex = await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.ExtensionOfAsync(_http, Serve($"bad{text.Length}.json", text), New, default));
             Assert.Equal(Baton.Core.Resources.Strings.UpdateErrorNoRelease, ex.Message);
-            await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Serve($"bad{text.Length}b.json", text), Old, default, Keys));
+            await Assert.ThrowsAsync<UpdateException>(() => UpdateChecker.CheckAsync(_http, Serve($"bad{text.Length}b.json", text), Old, UpdateTarget.Full, default, Keys));
         }
     }
 

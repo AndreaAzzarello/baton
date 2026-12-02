@@ -1106,6 +1106,8 @@ Sì: le cartelle cambiano (i file già scaricati restano dove sono, a meno che t
   <data name="SettingsUpdateCurrent" xml:space="preserve"><value>Versione installata: {0}</value></data>
   <data name="SettingsUpdateHint" xml:space="preserve"><value>Per esempio https://api.github.com/repos/UTENTE/REPOSITORY/releases/latest, oppure un file JSON con version, notes, url e sha256. Nessun aggiornamento viene scaricato senza conferma, e il programma viene sostituito solo se il suo SHA-256 corrisponde.</value></data>
   <data name="SettingsUpdateUrl" xml:space="preserve"><value>Indirizzo degli aggiornamenti</value></data>
+  <data name="SettingsUpdateVariantFull" xml:space="preserve"><value>Variante: completa (include .NET)</value></data>
+  <data name="SettingsUpdateVariantLite" xml:space="preserve"><value>Variante: leggera (richiede .NET {0} Desktop Runtime)</value></data>
   <data name="SettingsVideo" xml:space="preserve"><value>Video dal browser</value></data>
   <data name="SpeedCustomLabel" xml:space="preserve"><value>_Limite in KB/s (0 = nessun limite)</value></data>
   <data name="SpeedCustomName" xml:space="preserve"><value>Limite di velocità in KB/s</value></data>
@@ -1175,14 +1177,17 @@ Limite: {2}</value></data>
   <data name="UpdateErrorAddress" xml:space="preserve"><value>L'indirizzo degli aggiornamenti deve essere un indirizzo https.</value></data>
   <data name="UpdateErrorBadSignature" xml:space="preserve"><value>La versione {0} non viene installata: la sua firma non è valida o non è di una chiave riconosciuta. Il file potrebbe essere stato alterato; scaricalo solo dalla pagina ufficiale.</value></data>
   <data name="UpdateErrorHashMismatch" xml:space="preserve"><value>Il file scaricato non corrisponde al suo SHA-256: è stato eliminato.</value></data>
+  <data name="UpdateErrorLiteRuntime" xml:space="preserve"><value>La variante leggera della versione {0} richiede .NET {1} Desktop Runtime: installalo oppure passa alla versione completa dalla pagina delle release del progetto.</value></data>
   <data name="UpdateErrorNoExe" xml:space="preserve"><value>La versione non contiene il programma (.exe).</value></data>
   <data name="UpdateErrorNoHash" xml:space="preserve"><value>La versione non indica lo SHA-256 del programma (o un indirizzo https per scaricarlo): non viene proposta.</value></data>
+  <data name="UpdateErrorNoLite" xml:space="preserve"><value>La versione {0} non ha la variante leggera: scarica la versione completa dalla pagina delle release del progetto.</value></data>
   <data name="UpdateErrorNoRelease" xml:space="preserve"><value>L'indirizzo degli aggiornamenti non restituisce una versione valida.</value></data>
   <data name="UpdateErrorNoShaAsset" xml:space="preserve"><value>La versione {1} non viene installata: la release non contiene l'allegato {0} con lo SHA-256 del programma (o non contiene un hash valido), quindi il file scaricato non si potrebbe verificare. Va aggiunto alla release su GitHub.</value></data>
   <data name="UpdateErrorNoSignature" xml:space="preserve"><value>La versione {1} non viene installata: manca la firma dell'autore ({0}). Dalla 1.1.0 l'app installa solo aggiornamenti firmati.</value></data>
   <data name="UpdateErrorNotProgram" xml:space="preserve"><value>Il file scaricato non è un programma Windows: è stato eliminato.</value></data>
   <data name="UpdateErrorStatus" xml:space="preserve"><value>Il server ha risposto {0}.</value></data>
   <data name="UpdateErrorTooLarge" xml:space="preserve"><value>La risposta del server è troppo grande.</value></data>
+  <data name="UpdateErrorWrongVariant" xml:space="preserve"><value>Il file {0} non è della variante installata: non è stato cambiato nulla.</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>Aggiornamento non riuscito: {0}</value></data>
   <data name="UpdateInstall" xml:space="preserve"><value>Scarica e installa</value></data>
   <data name="UpdateLater" xml:space="preserve"><value>Più tardi</value></data>
@@ -1193,6 +1198,7 @@ Limite: {2}</value></data>
   <data name="UpdateNotes" xml:space="preserve"><value>Novità</value></data>
   <data name="UpdateRestoreSchema" xml:space="preserve"><value>La versione precedente usa un database più vecchio di questa: ripristinarla farebbe perdere l'elenco dei download. Per tornare indietro installala a parte con una copia dei dati.</value></data>
   <data name="UpdateRolledBack" xml:space="preserve"><value>La nuova versione non si è avviata correttamente: è stata ripristinata la versione precedente.</value></data>
+  <data name="UpdateRolledBackLite" xml:space="preserve"><value>La nuova versione non si è avviata: la variante leggera richiede .NET Desktop Runtime. È stata ripristinata la versione precedente.</value></data>
   <data name="UpdateTitle" xml:space="preserve"><value>Aggiornamento</value></data>
   <data name="UpdateUrl" xml:space="preserve"><value>Aggiorna indirizzo</value></data>
   <data name="UpdateUrlTitle" xml:space="preserve"><value>Aggiorna indirizzo</value></data>

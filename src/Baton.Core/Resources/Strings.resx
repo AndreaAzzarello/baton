@@ -1106,6 +1106,8 @@ Yes: the folders change (files already downloaded stay where they are, unless yo
   <data name="SettingsUpdateCurrent" xml:space="preserve"><value>Installed version: {0}</value></data>
   <data name="SettingsUpdateHint" xml:space="preserve"><value>For example https://api.github.com/repos/USER/REPOSITORY/releases/latest, or a JSON file with version, notes, url and sha256. No update is downloaded without confirmation, and the program is replaced only if its SHA-256 matches.</value></data>
   <data name="SettingsUpdateUrl" xml:space="preserve"><value>Update address</value></data>
+  <data name="SettingsUpdateVariantFull" xml:space="preserve"><value>Build: full (includes .NET)</value></data>
+  <data name="SettingsUpdateVariantLite" xml:space="preserve"><value>Build: lite (needs the .NET {0} Desktop Runtime)</value></data>
   <data name="SettingsVideo" xml:space="preserve"><value>Videos from the browser</value></data>
   <data name="SpeedCustomLabel" xml:space="preserve"><value>_Limit in KB/s (0 = no limit)</value></data>
   <data name="SpeedCustomName" xml:space="preserve"><value>Speed limit in KB/s</value></data>
@@ -1175,14 +1177,17 @@ Limit: {2}</value></data>
   <data name="UpdateErrorAddress" xml:space="preserve"><value>The update address must be an https address.</value></data>
   <data name="UpdateErrorBadSignature" xml:space="preserve"><value>Version {0} is not installed: its signature is not valid or not made by a known key. The file may have been tampered with; download it only from the official page.</value></data>
   <data name="UpdateErrorHashMismatch" xml:space="preserve"><value>The downloaded file does not match its SHA-256: it was deleted.</value></data>
+  <data name="UpdateErrorLiteRuntime" xml:space="preserve"><value>The lite build of version {0} needs the .NET {1} Desktop Runtime: install it, or switch to the full version from the project's releases page.</value></data>
   <data name="UpdateErrorNoExe" xml:space="preserve"><value>The version does not contain the program (.exe).</value></data>
   <data name="UpdateErrorNoHash" xml:space="preserve"><value>The version does not give the program's SHA-256 (or an https address to download it): it is not offered.</value></data>
+  <data name="UpdateErrorNoLite" xml:space="preserve"><value>Version {0} has no lite build: download the full version from the project's releases page.</value></data>
   <data name="UpdateErrorNoRelease" xml:space="preserve"><value>The update address does not return a valid version.</value></data>
   <data name="UpdateErrorNoShaAsset" xml:space="preserve"><value>Version {1} is not installed: the release does not contain the asset {0} with the program's SHA-256 (or it holds no valid hash), so the downloaded file could not be verified. It must be added to the release on GitHub.</value></data>
   <data name="UpdateErrorNoSignature" xml:space="preserve"><value>Version {1} is not installed: the author's signature ({0}) is missing. Since 1.1.0 the app installs only signed updates.</value></data>
   <data name="UpdateErrorNotProgram" xml:space="preserve"><value>The downloaded file is not a Windows program: it was deleted.</value></data>
   <data name="UpdateErrorStatus" xml:space="preserve"><value>The server answered {0}.</value></data>
   <data name="UpdateErrorTooLarge" xml:space="preserve"><value>The server's response is too large.</value></data>
+  <data name="UpdateErrorWrongVariant" xml:space="preserve"><value>The file {0} is not for the build you installed: nothing was changed.</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>Update failed: {0}</value></data>
   <data name="UpdateInstall" xml:space="preserve"><value>Download and install</value></data>
   <data name="UpdateLater" xml:space="preserve"><value>Later</value></data>
@@ -1193,6 +1198,7 @@ Limit: {2}</value></data>
   <data name="UpdateNotes" xml:space="preserve"><value>What's new</value></data>
   <data name="UpdateRestoreSchema" xml:space="preserve"><value>The previous version uses an older database than this one: restoring it would lose the download list. To go back, install it separately with a copy of the data.</value></data>
   <data name="UpdateRolledBack" xml:space="preserve"><value>The new version did not start correctly: the previous version was restored.</value></data>
+  <data name="UpdateRolledBackLite" xml:space="preserve"><value>The new version did not start: the lite build needs the .NET Desktop Runtime. The previous version was restored.</value></data>
   <data name="UpdateTitle" xml:space="preserve"><value>Update</value></data>
   <data name="UpdateUrl" xml:space="preserve"><value>Update address</value></data>
   <data name="UpdateUrlTitle" xml:space="preserve"><value>Update address</value></data>

@@ -276,7 +276,8 @@
             <TabItem Header="{l:Loc SettingsTabUpdates}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel Margin="4,12,22,4">
-                        <TextBlock Text="{Binding CurrentVersionText}" Margin="0,0,0,12" />
+                        <TextBlock Text="{Binding CurrentVersionText}" />
+                        <TextBlock Text="{Binding BuildVariantText}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,12" AutomationProperties.Name="{Binding BuildVariantText}" />
                         <CheckBox Content="{l:Loc SettingsUpdateCheck}" IsChecked="{Binding UpdateCheckEnabled}" Margin="0,2" />
                         <Label Content="{l:Loc SettingsUpdateUrl}" Target="{Binding ElementName=UpdateUrlBox}" Padding="0" Margin="0,12,0,4" Foreground="{DynamicResource MutedBrush}" />
                         <DockPanel>
