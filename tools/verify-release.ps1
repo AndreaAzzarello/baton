@@ -44,6 +44,13 @@ if (-not $Version -and $name -match '^baton-extension-(\d+\.\d+\.\d+)\.zip$') {
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.1.1 (the release tag without 'v')." }
 
+. (Join-Path $PSScriptRoot "release-names.ps1")
+$variant = "n/a"
+if ($program) {
+  Assert-VariantMatches (Get-FileDescription $Exe) $name
+  $variant = if ((Get-VariantOfDescription (Get-FileDescription $Exe)) -eq "lite") { "lite build" } else { "full build" }
+  if ($null -eq (Get-VariantOfName $name)) { $variant = "no build of its own" }
+}
 $sha = (Get-FileHash $Exe -Algorithm SHA256).Hash.ToLowerInvariant()
 # The first 64-digit hex value, as the app reads it: sha256sum, BSD ("SHA256 (name) = hash"), certutil or the bare hash.
 $declared = if ((Get-Content $shaFile -Raw) -match '\b[0-9a-fA-F]{64}\b') { $Matches[0].ToLowerInvariant() } else { "(none)" }
@@ -87,4 +94,4 @@ switch ($authenticode.Status) {
   'NotSigned' { if ($RequireAuthenticode) { throw "$name has no Authenticode signature." } }
   default { throw "$name has an Authenticode signature that is not valid ($($authenticode.Status)): $($authenticode.StatusMessage) Do not install it." }
 }
-Write-Host "OK: $name $Version, SHA-256 $sha, signed by $($valid -join ', '); $signer." -ForegroundColor Green
+Write-Host "OK: $name $Version ($variant), SHA-256 $sha, signed by $($valid -join ', '); $signer." -ForegroundColor Green

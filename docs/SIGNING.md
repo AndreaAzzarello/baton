@@ -56,13 +56,40 @@ only when the user turns on "Check for updates at startup" (off by default), to 
    `Baton.exe`, `batonctl.exe`, for the installer and for the extension's package `baton-extension-<version>.zip` (from 1.3.3 the app's
    updater installs it next to `Baton.exe` only with a valid signature). The order matters: Authenticode changes the file,
    and the release key signs its final SHA-256 (the one the app's updater checks).
-5. **Publishes** the GitHub release with those files.
+5. **Publishes** the GitHub release with those files, in this order (see "The lite build" below).
 
 The private release key never leaves the author's PC and never reaches CI (it is encrypted with Windows DPAPI in
 `%LOCALAPPDATA%`); the public keys are built into the app (`src/Baton.Core/Updates/release-keys.txt`).
 
 Today step 2 is always skipped (no SignPath variables; the application was declined): the workflow produces the
 same files without Authenticode, and steps 3–5 are the same.
+
+## The lite build
+
+Besides the full `Baton.exe` (which carries its own .NET, about 166 MB) a release has a lite build: a framework-dependent single file
+(about 33 MB) that needs the .NET Desktop Runtime of its major version. On disk it is always called `Baton.exe`; **in a release it is
+`Baton-lite-net<major>.exe`** (for 1.5: `Baton-lite-net10.exe`), and it is signed under that name. Its zip, `Baton-<version>-portable-lite.zip`,
+holds it as `Baton.exe` next to the same self-contained `batonctl.exe` as the full zip (the updater puts that one next to either build).
+The lite build is the one to get from the zip; the bare `Baton-lite-net10.exe` asset is the file the updater downloads.
+
+Rules that keep the builds apart (the signature covers the file name, and old versions cannot be changed):
+
+- A lite program is **never** signed or published as `Baton.exe`: `sign-release.ps1` and `verify-release.ps1` refuse a name that does not
+  match the build (the lite build says "Baton lite" in its file description), and `build-packages.ps1` refuses a lite program as `Baton.exe`.
+  The CI publishes it straight to its release name, in a folder of its own, and signs it with its own SignPath configuration
+  (`baton-exe-lite`, whose file name must follow the .NET major).
+- The manifest `latest.json` (for an update address that is not GitHub) is written by `tools\make-feed.ps1` from the signed files:
+  the top level is the full build, as every version since 1.1 reads it; the lite build is `variants.lite`. `sign-release.ps1 -Url` is for
+  `Baton.exe` only.
+- **Upload order.** Versions 1.1 and older take the *first* `.exe` asset of a release (and 1.2 to 1.4.2 do when `Baton.exe` is missing), and
+  the lite build, the installer and `batonctl.exe` are all `.exe` files with a valid signature of their own. So `Baton.exe` (with its
+  `.sha256` and `.sig`) goes up first and alone: create the release as a **draft** with those three files, then add the others one at a
+  time, in the order `tools\release-assets.ps1 -Dir <folder>` prints. Never re-upload an `.exe` over an existing asset (`--clobber`): it
+  moves to the end of the list, so delete it and start the sequence again.
+- **Check.** `tools\release-assets.ps1 -Dir <folder> -Check <assets.json>` fails unless the first `.exe` is `Baton.exe`, every file is there
+  and nothing else is. A draft is not returned by `releases/tags/<tag>`: read it by id (`gh api repos/AndreaAzzarello/baton/releases/<id>`,
+  the id from `gh release view <tag> --json databaseId`). Check again after publishing, from `releases/latest` (the address the app reads).
+  Every `gh` command is run by the maintainer, never by CI.
 
 ## Verifying a download
 

@@ -61,6 +61,29 @@ jobs:
           dotnet publish src\Baton.App -c Release -r win-x64 -o out\unsigned -p:ContinuousIntegrationBuild=true
           dotnet publish src\Baton.Cli -c Release -r win-x64 --self-contained -o out\unsigned -p:ContinuousIntegrationBuild=true
 
+      - name: Publish the lite build (framework-dependent, one file) under its release name
+        shell: pwsh
+        run: |
+          # The name comes from the build itself (BatonFlavor=lite): Baton-lite-net<major>.exe. The program is called Baton.exe on disk,
+          # but in a release (and in a signature) it is never called that: versions already out there would install it as the full build.
+          $asset = (dotnet msbuild src\Baton.App -p:BatonFlavor=lite -getProperty:BatonUpdateAsset | ConvertFrom-Json).Properties.BatonUpdateAsset
+          if ($asset -notmatch '^Baton-lite-net([1-9][0-9]?)\.exe$') { throw "unexpected name for the lite build: $asset" }
+          $major = $Matches[1]
+          dotnet publish src\Baton.App -c Release -r win-x64 -p:BatonFlavor=lite -p:ContinuousIntegrationBuild=true -o out\lite-build
+          if ($LASTEXITCODE -ne 0) { throw 'lite publish failed' }
+          $files = @(Get-ChildItem out\lite-build -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'Baton.exe') { throw "the lite build must be one file, Baton.exe: $($files.Name -join ', ')" }
+          if ($files[0].Length -gt 60MB) { throw "the lite build is $($files[0].Length) bytes: it carries a runtime" }
+          if ((Get-Item $files[0].FullName).VersionInfo.FileDescription -ne 'Baton lite') { throw 'the lite build does not say "Baton lite"' }
+          # It must ask for exactly the shared runtime of its name and nothing that rolls forward to another one.
+          $config = Get-Content src\Baton.App\bin\Release\net10.0-windows10.0.19041.0\win-x64\Baton.runtimeconfig.json -Raw | ConvertFrom-Json
+          $frames = @($config.runtimeOptions.frameworks | ForEach-Object { "$($_.name) $($_.version)" } | Sort-Object)
+          $expected = @("Microsoft.NETCore.App $major.0.0", "Microsoft.WindowsDesktop.App $major.0.0")
+          if (($frames -join ';') -ne ($expected -join ';')) { throw "unexpected frameworks: $($frames -join ', ')" }
+          if ($config.runtimeOptions.PSObject.Properties.Name -contains 'rollForward') { throw 'the lite build must not set rollForward' }
+          New-Item -ItemType Directory -Force out\unsigned-lite | Out-Null
+          Move-Item out\lite-build\Baton.exe "out\unsigned-lite\$asset"
+
       - name: Upload Baton.exe and batonctl.exe for signing
         id: unsigned-exe
         uses: actions/upload-artifact@v7
@@ -89,6 +112,33 @@ jobs:
         shell: pwsh
         run: New-Item -ItemType Directory -Force out\exe | Out-Null; Copy-Item out\unsigned\Baton.exe, out\unsigned\batonctl.exe out\exe\
 
+      # The lite build has its own artifact and configuration: it is called Baton-lite-net<major>.exe, and SignPath finds files by name.
+      - name: Upload the lite build for signing
+        id: unsigned-lite
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-lite-exe
+          path: out/unsigned-lite/*.exe
+          if-no-files-found: error
+
+      - name: Sign the lite build (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: baton-exe-lite
+          github-artifact-id: ${{ steps.unsigned-lite.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: out/exe-lite
+
+      - name: Without SignPath, the lite build stays unsigned
+        if: env.SIGN != 'true'
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force out\exe-lite | Out-Null; Copy-Item out\unsigned-lite\*.exe out\exe-lite\
+
       - name: Install Inno Setup 6.7.3 (checked)
         shell: pwsh
         run: |
@@ -101,7 +151,10 @@ jobs:
 
       - name: Installer and portable zip (from the signed Baton.exe)
         shell: pwsh
-        run: tools\build-packages.ps1 -Source out\exe -Out out\release -Version $env:BATON_VERSION
+        run: |
+          $lite = @(Get-ChildItem out\exe-lite -Filter 'Baton-lite-net*.exe')
+          if ($lite.Count -ne 1) { throw 'expected one lite build in out\exe-lite' }
+          tools\build-packages.ps1 -Source out\exe -Out out\release -Version $env:BATON_VERSION -LiteExe $lite[0].FullName
 
       - name: Prepare the installer for signing
         shell: pwsh
@@ -133,17 +186,20 @@ jobs:
         run: |
           if ($env:SIGN -eq 'true') {
             Copy-Item out\setup\Baton-Setup.exe "out\release\Baton-Setup-$env:BATON_VERSION.exe" -Force
-            foreach ($f in 'out\release\Baton-Setup-*.exe', 'out\exe\Baton.exe', 'out\exe\batonctl.exe') {
+            foreach ($f in 'out\release\Baton-Setup-*.exe', 'out\exe\Baton.exe', 'out\exe\batonctl.exe', 'out\exe-lite\Baton-lite-net*.exe') {
               $s = Get-AuthenticodeSignature (Resolve-Path $f)
               if ($s.Status -ne 'Valid') { throw "$f`: Authenticode $($s.Status)" }
               "$f signed by $($s.SignerCertificate.Subject)"
             }
           }
           Copy-Item out\exe\Baton.exe, out\exe\batonctl.exe, THIRD-PARTY-LICENSES.txt out\release\
+          Copy-Item out\exe-lite\Baton-lite-net*.exe out\release\
           # dist holds the extension packages: build-packages.ps1 built them for the installer and the zip
           Copy-Item "dist\baton-chromium-$env:BATON_VERSION.zip", "dist\baton-firefox-$env:BATON_VERSION.xpi" out\release\
           tools\write-sums.ps1 -Dir out\release
           Get-Content out\release\SHA256SUMS.txt
+          # Baton.exe goes up first and alone: see docs\SIGNING.md (versions 1.1 and older take the first .exe of a release).
+          'Upload in this order:'; tools\release-assets.ps1 -Dir out\release
 
       - name: Upload the release files
         uses: actions/upload-artifact@v7

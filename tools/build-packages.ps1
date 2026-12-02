@@ -8,6 +8,9 @@ powershell -File tools\build-packages.ps1 -Source C:\x -Out C:\y -Version 1.3.1
 
 The version is read from src\Baton.App\Baton.App.csproj unless given. Inno Setup's compiler is looked up in ISCC (an
 environment variable with the full path of ISCC.exe), %LOCALAPPDATA%\Programs\InnoSetup6 and Program Files.
+With -LiteExe <Baton-lite-net<N>.exe> (the lite build under its release name, from dotnet publish -p:BatonFlavor=lite) it also builds
+Baton-<version>-portable-lite.zip: the same files, with the lite program inside as Baton.exe and the same self-contained batonctl.exe
+(the updater puts that one next to either build). The lite program is never given the name Baton.exe outside that zip.
 Outputs: Baton-Setup-<version>.exe and Baton-<version>-portable.zip (Baton.exe, batonctl.exe, portable.flag, licenses), both with the
 browser extension of the same version next to Baton.exe: the "extension" folder (Chromium, Load unpacked) and
 baton-firefox.xpi; node builds it first. Also baton-extension-<version>.zip, the same "extension" folder and xpi for the
@@ -19,6 +22,7 @@ param(
     [string]$Out,
     [string]$Version,
     [string]$Cli,
+    [string]$LiteExe,
     [switch]$SkipInstaller
 )
 $ErrorActionPreference = 'Stop'
@@ -36,6 +40,8 @@ $exe = Join-Path $Source 'Baton.exe'
 if (-not $Cli) { $Cli = Join-Path $Source 'batonctl.exe' }
 $Cli = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Cli)
 if (-not (Test-Path $exe)) { throw "Baton.exe not found in $Source (dotnet publish src\Baton.App -c Release -r win-x64 -o publish)" }
+. (Join-Path $PSScriptRoot 'release-names.ps1')
+Assert-VariantMatches (Get-FileDescription $exe) 'Baton.exe' # a lite program must not be packaged as the full build
 $fileVersion = (Get-Item $exe).VersionInfo.ProductVersion
 if ($fileVersion -notlike "$Version*") { throw "Baton.exe is version $fileVersion, not $Version" }
 if (-not (Test-Path $Cli)) { throw "batonctl.exe not found at $Cli (dotnet publish src\Baton.Cli -c Release -r win-x64 --self-contained -o publish)" }
@@ -100,6 +106,21 @@ $entries = @(
 # The package works on its own only with the extension inside.
 Write-Zip $zipPath $entries (@('Baton.exe', 'batonctl.exe', 'portable.flag') + $extensionNeeded)
 Write-Output "portable: $zipPath"
+
+# The lite portable zip: the lite program under the name Baton.exe, as it sits on disk once installed (and as the updater replaces it).
+if ($LiteExe) {
+    $LiteExe = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteExe)
+    if (-not (Test-Path $LiteExe)) { throw "the lite build $LiteExe is missing" }
+    $liteName = [IO.Path]::GetFileName($LiteExe)
+    if ((Get-VariantOfName $liteName) -ne 'lite') { throw "$liteName is not a lite release name (Baton-lite-net<N>.exe)" }
+    if ((Get-VariantOfDescription (Get-FileDescription $LiteExe)) -ne 'lite') { throw "$liteName is not the lite build (its description is not 'Baton lite')" }
+    $liteVersion = (Get-Item $LiteExe).VersionInfo.ProductVersion
+    if ($liteVersion -notlike "$Version*") { throw "$liteName is version $liteVersion, not $Version" }
+    $liteZipPath = Join-Path $Out "Baton-$Version-portable-lite.zip"
+    $liteEntries = @(@{ Name = 'Baton.exe'; Bytes = [IO.File]::ReadAllBytes($LiteExe) }) + @($entries | Where-Object { $_.Name -cne 'Baton.exe' })
+    Write-Zip $liteZipPath $liteEntries (@('Baton.exe', 'batonctl.exe', 'portable.flag') + $extensionNeeded)
+    Write-Output "portable lite: $liteZipPath"
+}
 
 # The package for the app's updater (extension from 1.3.3, plus the command line from 1.4): signed like Baton.exe (sign-release.ps1).
 $packagePath = Join-Path $Out "baton-extension-$Version.zip"

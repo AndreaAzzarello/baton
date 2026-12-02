@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "baton-exe-lite" (a copy: the one in use lives in the SignPath project). The GitHub artifact
+     "unsigned-lite-exe" is a zip holding the lite build under its release name; only that file is signed. The name carries the .NET
+     major it needs (Baton-lite-net<major>.exe): change it here, in the SignPath project and in docs/SIGNING.md for a new major.
+     It is a separate configuration because "baton-exe" signs the file called Baton.exe, which the lite build is never called in a release. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Baton-lite-net10.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

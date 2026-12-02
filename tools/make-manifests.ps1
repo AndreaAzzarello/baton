@@ -13,6 +13,7 @@ and packaging\scoop\baton.json (for the bucket AndreaAzzarello/scoop-baton). -Ba
 param(
     [Parameter(Mandatory)][string]$Setup,
     [Parameter(Mandatory)][string]$Zip,
+    [string]$LiteZip,
     [string]$BaseUrl,
     [string]$Out,
     [string]$ReleaseDate = (Get-Date -Format 'yyyy-MM-dd')
@@ -138,3 +139,30 @@ python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8'))
 if ($LASTEXITCODE -ne 0) { throw 'python is needed to format baton.json' }
 "winget: $dir"
 "scoop:  $(Join-Path $scoopDir 'baton.json')"
+
+# Scoop, lite build: the portable lite zip (Baton.exe inside is the lite program), under its own manifest. It needs the .NET Desktop
+# Runtime, which Scoop does not install by itself: the notes say so. The name is checked as strictly as the full zip's.
+if ($LiteZip) {
+    if ((Split-Path -Leaf $LiteZip) -cne "Baton-$version-portable-lite.zip") { throw "the lite zip is not Baton-$version-portable-lite.zip: $LiteZip" }
+    $liteSha = (Get-FileHash $LiteZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $lite = [ordered]@{
+        version = $version
+        description = 'A fast segmented download manager for Windows (lite build: small download, needs the .NET Desktop Runtime), with browser extensions for Chromium and Firefox (portable version).'
+        homepage = 'https://github.com/AndreaAzzarello/baton'
+        license = 'MIT'
+        notes = @('This is the lite build: it needs the .NET Desktop Runtime (the same major version as Baton, 10 for Baton 1.5) installed on this PC. Without it Baton does not start.',
+                  'Data (downloads list, settings) is kept in $persist_dir\Data.',
+                  'The browser extension is included: allow the browser registration when Baton asks, then load the "extension" subfolder of "scoop prefix baton-lite" (Load unpacked) or baton-firefox.xpi next to it; see the README.')
+        architecture = [ordered]@{ '64bit' = [ordered]@{ url = "$BaseUrl/Baton-$version-portable-lite.zip"; hash = $liteSha } }
+        bin = 'batonctl.exe'
+        shortcuts = @(, @('Baton.exe', 'Baton'))
+        persist = 'Data'
+        checkver = [ordered]@{ github = 'https://github.com/AndreaAzzarello/baton' }
+        autoupdate = [ordered]@{ architecture = [ordered]@{ '64bit' = [ordered]@{ url = 'https://github.com/AndreaAzzarello/baton/releases/download/v$version/Baton-$version-portable-lite.zip' } } }
+    }
+    $liteFile = Join-Path $scoopDir 'baton-lite.json'
+    [IO.File]::WriteAllText($liteFile, ($lite | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+    python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8')); open(p,'w',encoding='utf-8',newline='\n').write(json.dumps(d,indent=4,ensure_ascii=False)+'\n')" $liteFile
+    if ($LASTEXITCODE -ne 0) { throw 'python is needed to format baton-lite.json' }
+    "scoop:  $liteFile"
+}

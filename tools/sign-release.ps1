@@ -16,7 +16,8 @@
   Rotation: sign with the old and the new key (-Key both) while versions that know only the old one are around; a
   key is retired by removing it from release-keys.txt in a later version.
 .PARAMETER Exe
-  The file to sign (default publish\Baton.exe): Baton.exe, the installer, or the extension's package
+  The file to sign (default publish\Baton.exe): Baton.exe, the lite build under its release name Baton-lite-net<N>.exe, the installer,
+  or the extension's package
   baton-extension-<version>.zip (from 1.3.3 the app's updater installs it next to Baton.exe only with a valid signature).
 .PARAMETER Version
   The version it is published as (default: the program's own file version, or the version in the package's name). It
@@ -153,6 +154,13 @@ if ($NewKey) {
 if (-not $Exe) { $Exe = Join-Path $root "publish\Baton.exe" }
 $Exe = (Resolve-Path $Exe).Path
 $name = [IO.Path]::GetFileName($Exe)
+# The signature covers the name: a build is only ever signed under its own (a lite program as Baton.exe would be installed in place
+# of the full one by every version in the field).
+. (Join-Path $PSScriptRoot "release-names.ps1")
+if ([IO.Path]::GetExtension($name) -eq ".exe") { Assert-VariantMatches (Get-FileDescription $Exe) $name }
+# The manifest's top level is the full build (what every version since 1.1 reads): -Url is for Baton.exe only, and the lite build
+# joins it through tools\make-feed.ps1.
+if ($Url -and $name -cne "Baton.exe") { throw "-Url writes the manifest of the full build: use it with Baton.exe, and tools\make-feed.ps1 for a release with the lite build." }
 if (-not $Version -and $name -match '^baton-extension-(\d+\.\d+\.\d+)\.zip$') {
   $Version = $Matches[1] # the extension's package carries its version in its name only
 } elseif (-not $Version) {
