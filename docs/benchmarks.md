@@ -313,7 +313,35 @@ What one more language costs in `Baton.exe`, measured on a throw-away worktree o
 |---|---|
 | `en` + `it` (as shipped) | 165,854,844 |
 | `en` alone (`Strings.it.resx` removed, `languages.props` set to `en`) | 165,061,341 |
-| Difference: the Italian satellite, 1,182 texts | 793,503 (775 KiB, 0.48 %) |
+| Difference: the Italian satellite, 1,182 texts | 793,503 (0.79 MB, 0.48 %) |
 
-A translation with fewer texts costs a little less. The lite build (step 3) is measured there. The figure is of the plain `publish`
+A translation with fewer texts costs a little less. The lite build is below. The figure is of the plain `publish`
 command: the release packages come from `tools/build-packages.ps1` and are not compared with it here.
+
+## The lite build (1.5, step 3)
+
+The lite build is the same program, framework-dependent: it needs the .NET 10 Desktop Runtime on the PC and does not carry its own.
+Measured on a throw-away worktree of `39ff922`, Release, `dotnet publish src\Baton.App -c Release -r win-x64 -p:BatonFlavor=lite`
+(and, for the command line, `dotnet publish src\Baton.Cli -c Release -r win-x64 --self-contained`, as the release does), one run each:
+
+| | Size (bytes) | MB |
+|---|---|---|
+| `Baton.exe`, full build (`en` + `it`, measured at `b2ec095`) | 165,854,844 | 165.85 |
+| `Baton.exe`, lite build (`en` + `it`): one file, no other file in the folder | 34,572,876 | 34.57 |
+| `batonctl.exe` (self-contained, trimmed; the same in both builds) | 15,544,868 | 15.54 |
+| `Baton-<version>-portable-lite.zip` (lite `Baton.exe`, `batonctl.exe`, `portable.flag`, licences, extension) | 16,838,945 | 16.84 |
+
+The zip stays under the 30 MB the plan set, and the lite program runs as one single file, which is what the updater needs (it replaces
+`Baton.exe` and nothing else). The lite build does not start on a PC without the runtime (the message is Windows' own, from the
+program's host); that case was not tried here.
+
+One interface language costs far less on the lite build than on the full one:
+
+| Languages built (lite) | `Baton.exe` (bytes) |
+|---|---|
+| `en` + `it` | 34,572,876 |
+| `en` alone | 34,463,134 |
+| Difference: the Italian satellite of Baton, 1,182 texts | 109,742 (0.11 MB, 0.32 %) |
+
+On the full build the same change saves 793,503 bytes (0.79 MB): there the language switch also removes the Italian resources of the
+.NET framework that the full build carries. On the lite build those come from the runtime on the PC, so only Baton's own texts count.

@@ -70,6 +70,7 @@ Nessuna modalità richiede diritti di amministratore. Il primo avvio propone car
 | **winget** (quando il pacchetto sarà accettato) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton` e `scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Estrai `Baton-<versione>-portable.zip` dove vuoi (anche una chiavetta) e avvia `Baton.exe`. | dall'app |
+| **Portable, leggera** | Estrai `Baton-<versione>-portable-lite.zip` (circa 17 MB invece di 166 MB): lo stesso programma, ma richiede il [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installato. Scoop: `scoop install baton/baton-lite`. | dall'app (resta leggera) |
 | **Solo l'eseguibile** (come fino alla 1.2) | `Baton.exe` in una cartella tua; dati in `%LOCALAPPDATA%\Baton`. | dall'app |
 
 **Installer** (Inno Setup, inglese e italiano secondo la lingua di Windows, tema chiaro o scuro come Windows): installa per
@@ -88,6 +89,14 @@ puntano a quella copia, host nativo dei browser (Chrome, Edge, Chromium, Brave, 
 delle notifiche e avvio con Windows (`Baton.exe --uninstall`). Chiede se **tenere i dati** (`%LOCALAPPDATA%\Baton`:
 elenco, impostazioni, log): la risposta predefinita è tenerli, e una disinstallazione silenziosa li tiene sempre. I file
 scaricati non vengono mai cancellati.
+
+**Variante leggera**: per chi ha già il .NET 10 Desktop Runtime. È lo stesso Baton in un download molto più piccolo: `Baton.exe`
+pesa 34.572.876 byte (34,57 MB) contro 165.854.844 (165,85 MB) della completa, e lo zip portable leggero 16.838.945 byte (16,84 MB).
+Senza il runtime non si avvia (Windows dice quale manca). In Impostazioni › Aggiornamenti c'è scritto quale variante è installata; una
+variante leggera si aggiorna solo con una variante leggera: se una versione non ne ha una, l'app lo dice e non ti passa alla completa. Nella
+release il programma leggero si chiama `Baton-lite-net10.exe` (il numero è la versione di .NET) e sul disco resta sempre `Baton.exe`; si
+prende dallo zip, non dal file singolo, che è quello che scarica l'aggiornatore. Le chiavi di firma, i nomi esatti e l'ordine di
+caricamento degli asset sono in [docs/SIGNING.md](docs/SIGNING.md).
 
 **Portable**: un file `portable.flag` accanto a `Baton.exe` (è nello zip) attiva la modalità portable. I dati stanno nella
 cartella `Data` accanto all'eseguibile e l'app **non scrive nulla nel registro**, tranne l'host nativo dei browser se lo

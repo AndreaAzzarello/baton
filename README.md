@@ -67,6 +67,12 @@ needed. Pick one:
 | **winget** (once the package is accepted) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton`<br>`scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Extract `Baton-<version>-portable.zip` anywhere (also a USB stick) and run `Baton.exe`. | in the app |
+| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (about 17 MB instead of 166 MB): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
+
+The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download. Without
+the runtime it does not start (Windows says which one is missing). Settings › Updates tells which build you have, and a lite build
+only updates to a lite build (a release without one tells you instead of switching you to the full program). Get it from the zip, not
+from the bare `Baton-lite-net10.exe` file in the release, which is what the updater downloads.
 
 The **portable** version keeps everything in the `Data` folder next to `Baton.exe` and writes nothing to the registry: it
 only asks whether to register itself for the browser extension, and writes the start-with-Windows entry only if you turn

@@ -96,7 +96,7 @@ A new language needs no change to the code: two JSON files and the two generator
 7. **Licence and credit.** Translations are contributions like any other: they are under the project's [MIT licence](LICENSE). Put no name or
    contact in the files; credit stays in the git history.
 
-What to expect: each language adds about 0.8 MB to `Baton.exe` (measured: 775 KiB for Italian). A user who chose a language that is later
+What to expect: each language adds about 0.8 MB to `Baton.exe` (measured: 793,503 bytes, 0.79 MB, for Italian). A user who chose a language that is later
 set back to `draft` or removed sees Automatic, and the choice stays stored, so it comes back with the language; built-in names saved in the
 database (categories, main queue) that were still the default of that language stay as they are, like a name the user typed.
 Windows' own messages (network, disk) arrive in the language of Windows. `batonctl` and the installer have their own, separate texts (English and
@@ -156,7 +156,7 @@ progetto.
 7. **Licenza e crediti.** Le traduzioni sono contributi come gli altri: stanno sotto la [licenza MIT](LICENSE) del progetto. Nei file niente
    nomi né contatti; i crediti restano nella storia di git.
 
-Cosa aspettarsi: ogni lingua aggiunge circa 0,8 MB a `Baton.exe` (misurati: 775 KiB per l'italiano). Chi ha scelto una lingua che poi torna
+Cosa aspettarsi: ogni lingua aggiunge circa 0,8 MB a `Baton.exe` (misurati: 793.503 byte, 0,79 MB, per l'italiano). Chi ha scelto una lingua che poi torna
 `draft` o sparisce vede Automatica, e la scelta resta salvata, quindi torna con la lingua; i nomi predefiniti salvati nel database (categorie,
 Coda principale) che erano ancora quelli di quella lingua restano come sono, come un nome scritto dall'utente. I messaggi di Windows (rete,
 disco) arrivano nella lingua di Windows. `batonctl` e l'installer hanno testi propri, a parte (inglese e italiano).
