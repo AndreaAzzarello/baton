@@ -448,7 +448,7 @@ public sealed class ImmediateStartTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WhenTheServersBudgetIsUsedUp_TheProbeIsTheOneByteRequestOfOld()
+    public async Task WhenTheServersBudgetIsUsedUp_TheDownloadWaitsInTheBudgetAndSendsNothing_ThenOpensItsProbe()
     {
         var file = new ServedFile { Content = TestFileServer.RandomBytes(512 * 1024, 19) };
         var url = _server.Add("budget-full.bin", file);
@@ -458,13 +458,17 @@ public sealed class ImmediateStartTests : IAsyncLifetime
         var job = new DownloadJob(NewRecord(url), _http, new RateLimiter(), Options(2, budget));
 
         var run = job.RunAsync(CancellationToken.None);
-        await Eventually(() => _server.Requests.Count >= 1, "the first request");
-        var first = RequestsFor("budget-full.bin")[0];
-        Assert.Equal((0L, (long?)0L), (first.From, first.To)); // no permit for an open answer: the plain probe
-        other.Dispose();                                        // the other download ends; the job gets its permits
+        await Eventually(() => budget.IsWaiting(job), "the download waits in the budget");
+        await Task.Delay(300);
+        Assert.Empty(_server.Requests);                         // nothing is sent without a permit (it would wait in the HTTP pool, unseen)
+        Assert.Equal(0, job.ActiveConnections);
+        other.Dispose();                                        // the other download ends; the job gets its permit
         await run.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(file.Sha256, Hash(Path.Combine(_dir, "budget-full.bin")));
+        var requests = RequestsFor("budget-full.bin");
+        Assert.Equal((0L, (long?)null), (requests[0].From, requests[0].To)); // the probe is the open request "bytes=0-", as for any download
+        Assert.DoesNotContain(requests, r => r.From == 0 && r.To == 0);
         Assert.Equal((0, 0), budget.Snapshot(key));
     }
 

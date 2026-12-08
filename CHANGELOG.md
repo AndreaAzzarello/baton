@@ -32,6 +32,11 @@ quelle dei commit.
   aggiornamenti (`latest.json`) tiene la completa al primo livello, come lo leggono le versioni precedenti, e la leggera in
   `variants.lite`; `batonctl` è lo stesso in entrambe. Per chi pubblica: una leggera non si firma mai come `Baton.exe` (gli strumenti
   lo rifiutano) e `Baton.exe` va caricato per primo (`docs/SIGNING.md`).
+- **Corretto: un download aggiunto mentre un altro usa tutte le connessioni di un sito non restava più fermo su «Connessione…».** Con
+  le impostazioni predefinite, due download dallo stesso sito occupano le 16 connessioni e un terzo restava a 0 B finché uno dei primi
+  non finiva, senza dirlo e senza che nessuno cedesse una connessione. Ora il terzo (nuovo o ripreso) aspetta il suo turno nel budget
+  delle connessioni: la riga dice «In attesa di una connessione libera», chi ne ha più della sua parte ne cede una al momento utile e il
+  nuovo download parte. Trovato con la prova reale dell'app isolata del Passo 4.
 
 ## [1.4.2] — 2026-11-17
 

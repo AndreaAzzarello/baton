@@ -184,6 +184,105 @@ public sealed class ConnectionBudgetTests : IAsyncLifetime
         Assert.Equal((0, 0), budget.Snapshot(ConnectionBudget.KeyOf(_server.BaseUrl)));
     }
 
+    /// <summary>
+    /// The app's HTTP pool has the same limit as the budget (NetworkContext). A download added while another holds every connection
+    /// used to send its one-byte probe without a permit, so the probe waited in the pool: the budget never saw a waiter, the row stayed on
+    /// "Connecting", nobody yielded a connection and the new download starved until the first one ended (found in a real trial, 1.5).
+    /// </summary>
+    [Fact]
+    public async Task ADownloadAddedWhileAnotherHoldsEveryConnection_WaitsInTheBudget_AndGetsAShare()
+    {
+        const int cap = 2;
+        var budget = new ConnectionBudget(() => cap);
+        using var pool = new HttpClient(new SocketsHttpHandler { MaxConnectionsPerServer = cap, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.None })
+        { Timeout = Timeout.InfiniteTimeSpan };
+        var requestsA = 0;
+        var urlA = _server.Add("pool-a.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 * 1024, 31), Throttle = _ => 512 * 1024, OnRequest = _ => Interlocked.Increment(ref requestsA) });
+        var urlB = _server.Add("pool-b.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 * 1024, 32), Throttle = _ => 512 * 1024 });
+        var key = ConnectionBudget.KeyOf(urlA);
+        using var cts = new CancellationTokenSource();
+
+        var first = new DownloadJob(new DownloadRecord { Id = 1, Url = urlA, Directory = Path.Combine(_dir, "pa") }, pool, new RateLimiter(), Options(budget, connections: 4));
+        var firstRun = first.RunAsync(cts.Token);
+        var sw = Stopwatch.StartNew();
+        // The server has seen both requests of the first download: every connection of the HTTP pool is busy with its long answers (a second
+        // download added a moment earlier could still slip its probe into a free pool connection and hide the defect).
+        while ((budget.Snapshot(key).Used < cap || Volatile.Read(ref requestsA) < cap) && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        Assert.Equal(cap, budget.Snapshot(key).Used); // the first download holds every connection of the server
+        Assert.True(Volatile.Read(ref requestsA) >= cap);
+
+        var second = new DownloadJob(new DownloadRecord { Id = 2, Url = urlB, Directory = Path.Combine(_dir, "pb") }, pool, new RateLimiter(), Options(budget, connections: 4));
+        var secondRun = second.RunAsync(cts.Token);
+        sw.Restart();
+        // At 512 KB/s the first download cannot finish in the time of this test, so whatever the second does, it does while the pool is full.
+        while (!budget.IsWaiting(second) && second.ActiveConnections == 0 && sw.Elapsed < TimeSpan.FromSeconds(3))
+            await Task.Delay(10);
+        Assert.True(budget.IsWaiting(second) || second.ActiveConnections > 0, "the second download is neither waiting in the budget nor connected: its probe is stuck in the HTTP pool");
+
+        // The first one gives a connection back at its next safe moment, so the second gets its share while the first is still running.
+        sw.Restart();
+        while (second.ActiveConnections == 0 && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        Assert.True(second.ActiveConnections > 0, "the second download never got a connection");
+        Assert.False(firstRun.IsCompleted);
+        Assert.True(first.ActiveConnections >= 1, "the first download was left without any connection");
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRun.WaitAsync(Patience));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => secondRun.WaitAsync(Patience));
+        Assert.Equal((0, 0), budget.Snapshot(key));
+    }
+
+    /// <summary>The same for a download that is resumed (its probe is the plain one-byte request): it too waits in the budget, not in the pool.</summary>
+    [Fact]
+    public async Task AResumedDownloadAddedWhileAnotherHoldsEveryConnection_AlsoWaitsInTheBudget_AndGetsAShare()
+    {
+        const int cap = 2;
+        // A download stopped part of the way earlier, with nothing else running.
+        var fileB = new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 * 1024, 42), Throttle = _ => 2 * 1024 * 1024 };
+        var urlB = _server.Add("resume-b.bin", fileB);
+        DownloadRecord? saved = null;
+        var early = new DownloadJob(new DownloadRecord { Id = 2, Url = urlB, Directory = Path.Combine(_dir, "rb") }, _http, new RateLimiter(),
+            Options(new ConnectionBudget(() => 64), connections: 2), r => { saved = r; return Task.CompletedTask; });
+        using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1.5)))
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => early.RunAsync(stop.Token));
+        Assert.True(saved!.Segments.Sum(s => s.Written) > 0, "nothing was saved to resume from");
+
+        var budget = new ConnectionBudget(() => cap);
+        using var pool = new HttpClient(new SocketsHttpHandler { MaxConnectionsPerServer = cap, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.None })
+        { Timeout = Timeout.InfiniteTimeSpan };
+        var requestsA = 0;
+        var urlA = _server.Add("resume-a.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 * 1024, 41), Throttle = _ => 512 * 1024, OnRequest = _ => Interlocked.Increment(ref requestsA) });
+        var key = ConnectionBudget.KeyOf(urlA);
+        using var cts = new CancellationTokenSource();
+        var first = new DownloadJob(new DownloadRecord { Id = 1, Url = urlA, Directory = Path.Combine(_dir, "ra") }, pool, new RateLimiter(), Options(budget, connections: 4));
+        var firstRun = first.RunAsync(cts.Token);
+        var sw = Stopwatch.StartNew();
+        while ((budget.Snapshot(key).Used < cap || Volatile.Read(ref requestsA) < cap) && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        Assert.Equal(cap, budget.Snapshot(key).Used);
+        Assert.True(Volatile.Read(ref requestsA) >= cap);
+
+        var resumed = new DownloadJob(saved.Clone(), pool, new RateLimiter(), Options(budget, connections: 4));
+        var resumedRun = resumed.RunAsync(cts.Token);
+        sw.Restart();
+        while (!budget.IsWaiting(resumed) && resumed.ActiveConnections == 0 && sw.Elapsed < TimeSpan.FromSeconds(3))
+            await Task.Delay(10);
+        Assert.True(budget.IsWaiting(resumed) || resumed.ActiveConnections > 0, "the resumed download is neither waiting in the budget nor connected: its probe is stuck in the HTTP pool");
+
+        sw.Restart();
+        while (resumed.ActiveConnections == 0 && sw.Elapsed < Patience)
+            await Task.Delay(10);
+        Assert.True(resumed.ActiveConnections > 0, "the resumed download never got a connection");
+        Assert.False(firstRun.IsCompleted);
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRun.WaitAsync(Patience));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resumedRun.WaitAsync(Patience));
+        Assert.Equal((0, 0), budget.Snapshot(key));
+    }
+
     [Fact]
     public async Task CancellingJobs_WhileTheyHoldOrAwaitPermits_GivesEverythingBack()
     {

@@ -127,22 +127,24 @@ public sealed class DownloadJob : IDownloadJob
 
     /// <summary>
     /// A new download over HTTP asks for the whole file and keeps the answer open: the probe is the first data request. It takes its
-    /// permit first, like any connection (a busy server gets the one-byte probe of old), and gives it back before every wait for a
-    /// retry. A resumed download, a form and FTP probe as before.
+    /// permit first, like any connection (waiting for it in the budget when the server's connections are all in use), and gives it back
+    /// before every wait for a retry. A resumed download, a form and FTP probe as before.
     /// </summary>
     private async Task<ProbeResult> ProbeForRunAsync(CancellationToken ct)
     {
         if (!_transport.OpensProbe || _options.ProbeHoldLimit <= TimeSpan.Zero || Record.Segments.Any(s => s.Written > 0))
-            return await WithRetriesAsync(() => _transport.ProbeAsync(ct), ct);
+            return await WithRetriesAsync(() => PlainProbeAsync(ct), ct);
 
         return await WithRetriesAsync(async () =>
         {
             ConnectionBudget.ConnectionPermit? permit = null;
             if (_options.Budget is { } budget)
             {
-                permit = budget.TryAcquire(ConnectionBudget.KeyOf(Record.Url), this);
-                if (permit is null)
-                    return await _transport.ProbeAsync(ct);
+                var host = ConnectionBudget.KeyOf(Record.Url);
+                // A busy server makes this download wait for its first connection in the budget, never in the HTTP pool: the pool has the
+                // same limit, so a request sent without a permit would wait there where nobody sees it (the row said "Connecting" for as long
+                // as another download held every connection, and nobody gave a connection back).
+                permit = budget.TryAcquire(host, this) ?? await budget.AcquireAsync(host, this, ct);
             }
             try
             {
@@ -156,6 +158,20 @@ public sealed class DownloadJob : IDownloadJob
                 permit?.Dispose();
             }
         }, ct);
+    }
+
+    /// <summary>
+    /// The plain probe (a resume, a form, the feature off). Over HTTP it holds a permit while it runs, taken in the budget like any
+    /// connection: without one it would wait in the HTTP pool (same limit as the budget) behind the other downloads' connections, unseen.
+    /// FTP probes as before.
+    /// </summary>
+    private async Task<ProbeResult> PlainProbeAsync(CancellationToken ct)
+    {
+        if (_options.Budget is not { } budget || _transport is not HttpTransport)
+            return await _transport.ProbeAsync(ct);
+        var host = ConnectionBudget.KeyOf(Record.Url);
+        using var permit = budget.TryAcquire(host, this) ?? await budget.AcquireAsync(host, this, ct);
+        return await _transport.ProbeAsync(ct);
     }
 
     private async Task RunAfterProbeAsync(ProbeResult probe, CancellationToken ct)
