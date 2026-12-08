@@ -170,7 +170,8 @@ http.server.ThreadingHTTPServer(('127.0.0.1', port), functools.partial(H, direct
       Start-Sleep -Seconds 3; $lines = @(Get-Content $log | Select-Object -Skip $logMark)
       Check ([bool]($lines | Where-Object { $_ -like "$want*" })) "the app asked for $($r.Want)" ($lines -join ' | ')
       Check (-not ($lines | Where-Object { $_ -like "GET /files/$($r.Not) *" })) "the app did not ask for $($r.Not)"
-      Check ([bool]($lines | Where-Object { $_ -like "GET /files/$($r.Want).sha256 *" }) -and [bool]($lines | Where-Object { $_ -like "GET /files/$($r.Want).sig *" })) "its .sha256 and .sig were read too"
+      # Only the GitHub format reads them as files; a manifest carries url, sha256 and signature inside latest.json.
+      if ($run -like '*-github') { Check ([bool]($lines | Where-Object { $_ -like "GET /files/$($r.Want).sha256 *" }) -and [bool]($lines | Where-Object { $_ -like "GET /files/$($r.Want).sig *" })) "its .sha256 and .sig were read too" }
         $until = (Get-Date).AddSeconds(300)
         while ((Get-Item $exe).VersionInfo.ProductVersion -notlike '1.5.0*' -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }
         Start-Sleep -Seconds 5
