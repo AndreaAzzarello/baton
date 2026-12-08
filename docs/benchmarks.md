@@ -304,7 +304,34 @@ Columns: **spread** = (max - min) / median, **MAD** = median absolute deviation 
 
 e6 engine-new (continuity check, same session conditions as the curl rows): 15 rounds, median 4.51, 4.28-4.65
 
-The 500 MB figures for the README are measured in step 4, not here.
+## Final table at 500 MB (1.5, step 4)
+
+Baton 1.4.2 (release verified by hash, 165,826,172 bytes) against the tree at `3acddb8` (clean; `src/` is the code of `0ddb80f`, the fix O3b), 500 MiB files (524,288,000 bytes, 524.3 MB), 10 alternated rounds plus a warm-up per client and scenario, no other download manager running (`env.json`), server pinned to the upper half of the cores and clients to the lower half. Three blocks run on the same day (`Baton-bench6-12-08-500MB-b1`, `-b2`, `-b3`), merged by `tools/bench/table.py`: 154 rows, none with an error or a wrong hash. "End-to-end" is the real `Baton.exe` started in an isolated profile and driven through `batonctl`; "engine" is `EngineBench` (the download engine alone, no UI, no database of the app). Seconds: median, minimum and maximum of the 10 rounds; MB/s is those 524,288,000 bytes over the median (decimal megabytes, 1 MB = 1,000,000 bytes).
+
+| Scenario | Client | Median s | Min | Max | MB/s | First byte ms | CPU s | Spread % | Connections |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 (2 MB/s per connection, 40 ms) | 1.4.2 engine | 32.97 | 32.95 | 32.98 | 15.9 | 146 | 2.80 | 0.1 | 8 |
+| S1 | HEAD engine | 32.98 | 32.97 | 33.00 | 15.9 | 96 | 2.21 | 0.1 | 8 |
+| S1 | 1.4.2 end-to-end | 32.91 | 32.90 | 32.91 | 15.9 | 91 | 5.08 | 0.0 | 8 |
+| S1 | HEAD end-to-end | 32.93 | 32.92 | 32.93 | 15.9 | 40 | 4.08 | 0.0 | 8 |
+| S2 (one 40 MB/s link) | 1.4.2 engine | 13.23 | 13.22 | 13.25 | 39.6 | 86 | 3.05 | 0.2 | 8 |
+| S2 | HEAD engine | 13.27 | 13.25 | 13.28 | 39.5 | 63 | 1.73 | 0.3 | 8 |
+| S2 | 1.4.2 end-to-end | 13.16 | 13.16 | 13.17 | 39.8 | 31 | 4.48 | 0.0 | 8 |
+| S2 | HEAD end-to-end | 13.20 | 13.20 | 13.21 | 39.7 | 10 | 3.41 | 0.1 | 8 |
+| S4 (4 requests at most, 429 beyond) | 1.4.2 engine | 65.76 | 65.75 | 65.80 | 8.0 | 149 | 4.18 | 0.1 | 8 |
+| S4 | HEAD engine | 65.77 | 65.76 | 65.81 | 8.0 | 96 | 2.55 | 0.1 | 8 |
+| S4 | 1.4.2 end-to-end | 65.72 | 65.70 | 65.72 | 8.0 | 92 | 6.54 | 0.0 | 8 |
+| S4 | HEAD end-to-end | 65.72 | 65.71 | 65.72 | 8.0 | 40 | 5.05 | 0.0 | 8 |
+| S7 (10 downloads, one host; engine only) | 1.4.2 engine | 165.21 | 165.04 | 175.37 | 31.7 | 174 | 26.26 | 6.2 | 162 |
+| S7 | HEAD engine | 165.03 | 164.27 | 165.87 | 31.8 | 123 | 14.25 | 1.0 | 46 |
+
+How to read it:
+- **Time.** The rule of step 4 (nothing slower than 3 %) holds with a wide margin: the largest difference in any row is +0.4 % (S2 engine, 13.23 -> 13.27 s), the end-to-end rows differ by at most +0.3 %. The links are the limit in these scenarios, so what moves is the cost around them, not the time.
+- **Cost.** CPU time drops in every pair: engine -21 % (S1), -43 % (S2), -39 % (S4), -46 % (S7); end-to-end -20 %, -24 %, -23 %. First byte is 56 to 68 % earlier end-to-end (S1 91 -> 40 ms, S2 31 -> 10 ms, S4 92 -> 40 ms). Peak memory is the same (72-77 MB the engine, 196-200 MB the whole app).
+- **Wire.** S4: 12 answers `429` in every round of every client, as before. The extra bytes sent beyond one copy of the file are 0.0 MB (S7: 0.1 -> 0.0).
+- **S7, the one that changes.** Same total time, but 10 downloads from one host used to open 162 connections (median; 80 at once) and the last download waited a median 33.0 s for its first byte (up to 125 s); now 46 connections (at most 30 at once), the last one starts after 154 ms (median; up to 521 ms), the first download completes at 98.6 s instead of 159.1 s, and the database sees 333 commits instead of 1,674. Spread of the time falls from 6.2 % to 1.0 %.
+- **Declared as a calculation, not a measure:** at 2 MB/s on one connection a 500 MB file takes 262 s (524,288,000 / 2,000,000); this is the S1 link limit divided into the file, not a run of any client.
+- **Not measured at 500 MB:** S5 (faults), S6 (pause), S7b, S8, S9 and the other products' clients: the 100 MB tables above stand for them; S6 and S7b were measured again with the fix at 100 MB (O3b).
 
 ## Size of an interface language (1.5, step 5)
 
