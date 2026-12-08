@@ -462,6 +462,8 @@ public sealed class ImmediateStartTests : IAsyncLifetime
         await Task.Delay(300);
         Assert.Empty(_server.Requests);                         // nothing is sent without a permit (it would wait in the HTTP pool, unseen)
         Assert.Equal(0, job.ActiveConnections);
+        Assert.True(budget.IsWaiting(job));                     // still waiting after the delay, and the only permit is still the other download's
+        Assert.Equal(1, budget.Snapshot(key).Used);
         other.Dispose();                                        // the other download ends; the job gets its permit
         await run.WaitAsync(TimeSpan.FromSeconds(30));
 

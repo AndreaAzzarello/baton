@@ -167,7 +167,7 @@ public sealed class DownloadJob : IDownloadJob
     /// </summary>
     private async Task<ProbeResult> PlainProbeAsync(CancellationToken ct)
     {
-        if (_options.Budget is not { } budget || _transport is not HttpTransport)
+        if (_options.Budget is not { } budget || _transport is FtpTransport)
             return await _transport.ProbeAsync(ct);
         var host = ConnectionBudget.KeyOf(Record.Url);
         using var permit = budget.TryAcquire(host, this) ?? await budget.AcquireAsync(host, this, ct);
