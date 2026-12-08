@@ -99,6 +99,27 @@ $guardCases += @(
   @{ Expect = 2; Command = '$k = Get-ItemProperty "' + $run + '"; New-Item -ItemType File $env:TEMP\b.txt' },
   @{ Expect = 2; Command = 'reg query "' + $runReg + '" $(reg add "' + $runReg + '" /v Baton /d x)' }
 )
+# Security review of 1.5, findings 1 and 2 (the strings are only fed to the guard, never run).
+# 1: a separator inside quotes must not move the key into a chunk that looks like a read ("; reg query" inside a string).
+$guardCases += @(
+  @{ Expect = 2; Command = "New-ItemProperty -Name Baton -Value C:\x.exe -Path 'HKCU:\nope; reg query', '$run'" },
+  @{ Expect = 2; Command = "New-ItemProperty -Name 'Baton; reg query' -Value C:\x.exe -Path '$run'" },
+  @{ Expect = 2; Command = "powershell -NoProfile -Command `"Set-ItemProperty -Name Baton -Value C:\x.exe -Path 'HKCU:\nope; reg query', '$run'`"" },
+  @{ Expect = 2; Command = "New-Item -Force -Value C:\evil.json -Path 'HKCU:\nope; reg query', 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.andreaazzarello.baton'" },
+  # a quoted separator that hides nothing stays allowed
+  @{ Expect = 0; Command = "New-Item -ItemType File 'a;b.txt'; reg query `"$runReg`"" }
+)
+# 2: a parameter spelled as an abbreviation (-OutVar) or with an en dash or em dash is still a parameter the guard cannot vouch for.
+$en = [string][char]0x2013; $em = [string][char]0x2014
+$guardCases += @(
+  @{ Expect = 2; Command = "Get-ItemProperty '$run' -OutVar k; Set-ItemProperty -Path `$k.PSPath -Name Baton -Value C:\x.exe" },
+  @{ Expect = 2; Command = "Get-ItemProperty '$run' -OutV k; sp `$k.PSPath Baton C:\x.exe" },
+  @{ Expect = 2; Command = "Get-ItemProperty '$run' ${en}ov k; sp `$k.PSPath Baton C:\x.exe" },
+  @{ Expect = 2; Command = "Get-ItemProperty '$run' ${em}OutVariable k; sp `$k.PSPath Baton C:\x.exe" },
+  # the usual read parameters stay allowed next to an unrelated New-Item
+  @{ Expect = 0; Command = "Get-ItemProperty -Path `"$run`" -Name Baton; New-Item -ItemType File `$env:TEMP\a.txt" },
+  @{ Expect = 0; Command = "reg query `"$runReg`" /v Baton /reg:64; New-Item -ItemType File `$env:TEMP\a.txt" }
+)
 # Spellings relative to the home folder only make sense when the project sits under it.
 if ($env:USERPROFILE -and $root.StartsWith($env:USERPROFILE.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
   $rel = $root.Substring($env:USERPROFILE.TrimEnd('\').Length + 1)

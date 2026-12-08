@@ -85,6 +85,8 @@ Off by default, with **your own API key**. Cookies, passwords and form data are 
 - **HTTP/2 and HTTP/3** for downloads (they put every segment on one connection, which is what per-connection speed limits punish), and a short
   **DNS cache** (Windows already caches).
 - HLS/DASH downloads (`MediaJob`) sharing the engine's retry, `Retry-After` and checkpoint code.
+- **Signature that carries the file's role** (a second statement format next to `version + name + SHA-256`), so a signed file cannot stand in for another role on a client that does not restrict names (limit of 1.1 to 1.4.2, `docs/SIGNING.md`).
+- **Pin the SignPath action** in `release.yml` to a full commit hash instead of the movable `@v2` tag, and check that the SignPath policy limits the refs that can sign.
 - **Adaptive connections**: to try again only with tests on real servers (real slow start). The local benchmark cost 6 % on S1 with a simulated slow start, so it was dropped (`docs/benchmarks.md`).
 
 ### Cross-platform 2.x

@@ -91,6 +91,8 @@ Rules that keep the builds apart (the signature covers the file name, and old ve
   the id from `gh release view <tag> --json databaseId`). Check again after publishing, from `releases/latest` (the address the app reads).
   Every `gh` command is run by the maintainer, never by CI.
 
+**A known limit of older versions.** Versions 1.1 to 1.4.2 read the program's name from a manifest's address and accept any file the release signed under that name, so with a custom update address (not GitHub's) someone who controls it can offer them another signed file of the release (the installer, `batonctl.exe`, the lite build) as `Baton.exe`; only genuine, signed code, and an app that does not start is rolled back. Nothing can be done for the versions already out. For GitHub releases `release-assets.ps1 -Check` (first `.exe` is `Baton.exe`) is what keeps them safe, so it is a required step before publishing; in a manifest, never put a file other than `Baton.exe` at the top level. A signature format that carries the file's role (a statement "2") would close it for future versions.
+
 ## Verifying a download
 
 ```powershell

@@ -26,23 +26,60 @@ if ($target -and ($target -replace '\\', '/') -match '(?i)/docs/adr(/|$)') {
 }
 if (-not $command) { exit 0 }
 
-# A statement that only reads the registry (reg query, Get-ItemProperty) cannot change the Run key or the native hosts, so it is
-# taken out before the check below: a command that reads the key and also creates a snapshot file (New-Item) is not a registration change.
+# A statement that only reads the registry (reg query, Get-ItemProperty) cannot change the Run key or the native hosts, so it is taken
+# out before the check below: a command that reads the key and also creates a snapshot file (New-Item) is not a registration change.
 # A backtick that continues a line joins the lines first (the statement goes on, a pipe on the next line still belongs to it); then the
-# command is cut at ; & | && || and line ends. A statement is dropped only when it starts with reg query / Get-ItemProperty, holds no
-# redirection, variable, parenthesis, brace (script block), assignment, backtick, -OutVariable or -PipelineVariable, and has no pipe on
-# either side (its output could feed a writer such as Set-ItemProperty). Whatever is not dropped is checked as before, so when in doubt
-# the old, stricter check applies: a false positive is better than a gap.
+# command is cut at ; & | && || and line ends, but only OUTSIDE quotes (a ";" inside a string is not a separator: "'HKCU:\x; reg query', <Run key>"
+# must not turn the key into a separate statement that looks like a read). When the quoting is ambiguous (an unclosed quote, \" or `" or
+# a here-string) nothing is dropped. A statement is dropped only when it starts with reg query / Get-ItemProperty, holds no redirection,
+# variable, parenthesis, brace (script block), assignment or backtick, and no parameter other than the plain read ones (-Path,
+# -LiteralPath, -Name; reg: /v /ve /s /reg:32 /reg:64; so no -OutVariable in any spelling, abbreviated or with an en or em dash), and has
+# no pipe on either side (its output could feed a writer such as Set-ItemProperty). Whatever is not dropped is checked as before, so
+# when in doubt the old, stricter check applies: a false positive is better than a gap.
+function Split-OutsideQuotes([string]$text) {
+  # Alternating statement, separator, statement...; $null when the quoting cannot be trusted.
+  if ($text -match '\\["'']|\x60["'']|@["'']') { return $null }
+  $parts = New-Object 'Collections.Generic.List[string]'
+  $current = New-Object Text.StringBuilder
+  $quote = [char]0
+  $i = 0
+  while ($i -lt $text.Length) {
+    $c = $text[$i]
+    if ($quote -ne [char]0) {
+      [void]$current.Append($c); if ($c -eq $quote) { $quote = [char]0 }; $i++; continue
+    }
+    if ($c -eq [char]34 -or $c -eq [char]39) { $quote = $c; [void]$current.Append($c); $i++; continue }
+    $two = if ($i + 1 -lt $text.Length) { $text.Substring($i, 2) } else { '' }
+    $separator = $null
+    if ($two -eq '&&' -or $two -eq '||' -or $two -eq "`r`n") { $separator = $two }
+    elseif ($c -eq ';' -or $c -eq '|' -or $c -eq '&' -or $c -eq "`n") { $separator = [string]$c }
+    if ($null -eq $separator) { [void]$current.Append($c); $i++; continue }
+    $parts.Add($current.ToString()); $parts.Add($separator); [void]$current.Clear(); $i += $separator.Length
+  }
+  if ($quote -ne [char]0) { return $null }
+  $parts.Add($current.ToString())
+  return , $parts.ToArray()
+}
+function Has-OtherParameters([string]$statement) {
+  $isReg = $statement -match '(?i)^reg(\.exe)?\s'
+  foreach ($m in [regex]::Matches($statement, '(?<=^|\s)[-\u2013\u2014\u2015/]\S*')) {
+    $token = $m.Value.ToLowerInvariant()
+    if ($isReg) { if ($token -notin '/v', '/ve', '/s', '/reg:32', '/reg:64') { return $true } }
+    elseif ($token[0] -ne '/' -and $token -notin '-path', '-literalpath', '-name') { return $true }
+  }
+  return $false
+}
 function Remove-ReadOnlyRegistryStatements([string]$text) {
   $joined = [regex]::Replace($text, '\x60[ \t]*\r?\n', ' ')
-  $parts = [regex]::Split($joined, '(\r?\n|&&|\|\||;|\||&)')
+  $parts = Split-OutsideQuotes $joined
+  if ($null -eq $parts) { return $text }
   $kept = New-Object 'Collections.Generic.List[string]'
   for ($i = 0; $i -lt $parts.Length; $i += 2) {
     $before = if ($i -gt 0) { $parts[$i - 1] } else { '' }
     $after = if ($i + 1 -lt $parts.Length) { $parts[$i + 1] } else { '' }
     $statement = $parts[$i].Trim()
     $readsOnly = ($statement -match '(?i)^(reg(\.exe)?\s+query|Get-ItemProperty)\b') -and
-      ($statement -notmatch '(?i)[<>$(){}=@\x60]|\s-(OutVariable|ov|PipelineVariable|pv)\b') -and
+      ($statement -notmatch '[<>$(){}=@\x60]') -and (-not (Has-OtherParameters $statement)) -and
       ($before -ne '|') -and ($after -ne '|')
     if (-not $readsOnly) { $kept.Add($parts[$i]) }
   }

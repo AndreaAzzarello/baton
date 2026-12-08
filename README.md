@@ -169,6 +169,7 @@ To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 - From 1.3.3 the in-app updater also replaces the extension next to `Baton.exe`. Chromium browsers reload it by
   themselves; Firefox keeps a temporary add-on as it was loaded, so load the new `baton-firefox.xpi` (its popup says so).
   Updates made by 1.3.2 or earlier replaced only `Baton.exe`: 1.3.3 fetches its own signed extension once it starts.
+- Versions up to 1.4.2 install any program that the release signed under its own name when the update address is a custom one (not GitHub's): whoever controls such an address could offer them another signed file of the release (the installer, `batonctl.exe`, or the lite build), which would be installed as `Baton.exe`. It is never code of the attacker, and an app that does not start is rolled back after 90 seconds. 1.5 only takes the program by its exact name for its own build. The default address (the project's GitHub releases) is not affected.
 - An internal security audit of 1.1.0 confirmed no vulnerabilities but left **8 leads to validate**, none reproduced yet.
   Reports are welcome through [SECURITY.md](SECURITY.md).
 

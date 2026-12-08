@@ -987,6 +987,7 @@ in inglese e italiano, fallisce se un testo non sta e, con `BATON_SHOTS=<cartell
   `baton-firefox.xpi` (vedi [Aggiornamenti](#aggiornamenti)). Firefox però tiene il componente temporaneo come è stato
   caricato: va ricaricato a mano il nuovo `baton-firefox.xpi` (il popup lo ricorda). Gli aggiornamenti fatti dalla 1.3.2 o
   precedenti sostituivano solo `Baton.exe`: la 1.3.3, appena avviata, scarica da sé la propria estensione firmata.
+- Aggiornamenti: le versioni fino alla 1.4.2, con un indirizzo di aggiornamento personalizzato (non quello delle release su GitHub), installano qualunque programma che la release ha firmato con il proprio nome: chi controlla quell'indirizzo potrebbe offrire un altro file firmato della release (l'installer, `batonctl.exe` o la variante leggera), che verrebbe installato come `Baton.exe`. Non è mai codice dell'attaccante, e un'app che non parte torna indietro da sola dopo 90 secondi. La 1.5 prende il programma solo per il suo nome esatto, per la propria variante. L'indirizzo predefinito (le release di GitHub del progetto) non è interessato.
 - Grabber: niente JavaScript (i contenuti generati da script non vengono trovati); un link che sembra una pagina
   (`download.php?id=7`) viene riconosciuto come file solo se rientra nella profondità; le opzioni "proxy" e "credenziali" del
   progetto valgono per la scansione, mentre i file mandati a una coda usano la rete dell'app.
