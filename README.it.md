@@ -32,7 +32,12 @@ Versione **1.3.6** — novità in [CHANGELOG.md](CHANGELOG.md).
 |---|---|
 | ![Finestra principale nel tema chiaro](docs/screenshots/main-light.it.png) | ![Finestra principale nel tema scuro](docs/screenshots/main-dark.it.png) |
 
-*Screenshot con dati di prova: tre download selezionati, riepilogo nella barra di stato.*
+*Screenshot con dati di prova: tre download selezionati, riepilogo nella barra di stato. L'animazione è in tempo reale, con le stesse condizioni del server del benchmark (un file da 104,9 MB, 104.857.600 byte).*
+
+> **Un file da 524,3 MB (524.288.000 byte) in 32,9 s, 15,9 MB/s**: misurato end-to-end con l'app vera, nello scenario S1 del benchmark (8 connessioni, ciascuna limitata a 2 MB/s, 40 ms di latenza; lo scenario ne concede al massimo 16 MB/s). Mediana di 10 giri alternati, dispersione sotto lo 0,1 %.
+> Lo stesso file su una sola connessione con quel limite richiederebbe 262 s (un calcolo, 524.288.000 / 2.000.000, non una misura).
+> Su questi collegamenti Baton 1.5 impiega lo stesso tempo della 1.4.2 (entro lo 0,3 %): cambia il costo intorno al trasferimento, dal 20 al 24 % di CPU in meno e un primo byte dal 56 al 68 % prima, e dieci download dallo stesso sito aprono 46 connessioni invece di 162 (solo il motore).
+> Condizioni, tutte le tabelle e i comandi per ripeterlo: [docs/benchmarks.md](docs/benchmarks.md).
 
 <p align="center"><img src="docs/screenshots/demo.it.gif" width="560" alt="Aggiunta di un download: la finestra di avanzamento mostra otto connessioni sui segmenti del file, poi pausa e ripresa"></p>
 
@@ -70,7 +75,7 @@ Nessuna modalità richiede diritti di amministratore. Il primo avvio propone car
 | **winget** (quando il pacchetto sarà accettato) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton` e `scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Estrai `Baton-<versione>-portable.zip` dove vuoi (anche una chiavetta) e avvia `Baton.exe`. | dall'app |
-| **Portable, leggera** | Estrai `Baton-<versione>-portable-lite.zip` (circa 17 MB invece di 166 MB): lo stesso programma, ma richiede il [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installato. Scoop: `scoop install baton/baton-lite`. | dall'app (resta leggera) |
+| **Portable, leggera** | Estrai `Baton-<versione>-portable-lite.zip` (16,84 MB, 16.839.069 byte, contro 72,81 MB, 72.808.953 byte, dello zip portable completo): lo stesso programma, ma richiede il [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installato. Scoop: `scoop install baton/baton-lite`. | dall'app (resta leggera) |
 | **Solo l'eseguibile** (come fino alla 1.2) | `Baton.exe` in una cartella tua; dati in `%LOCALAPPDATA%\Baton`. | dall'app |
 
 **Installer** (Inno Setup, inglese e italiano secondo la lingua di Windows, tema chiaro o scuro come Windows): installa per
@@ -91,7 +96,7 @@ elenco, impostazioni, log): la risposta predefinita è tenerli, e una disinstall
 scaricati non vengono mai cancellati.
 
 **Variante leggera**: per chi ha già il .NET 10 Desktop Runtime. È lo stesso Baton in un download molto più piccolo: `Baton.exe`
-pesa 34.572.876 byte (34,57 MB) contro 165.854.844 (165,85 MB) della completa, e lo zip portable leggero 16.838.945 byte (16,84 MB).
+pesa 34.572.876 byte (34,57 MB) contro 165.868.156 (165,87 MB) della completa, e lo zip portable leggero 16.839.069 byte (16,84 MB) contro 72.808.953 (72,81 MB) di quello completo (misure sulla build 1.5: i file della release possono differire di qualche byte).
 Senza il runtime non si avvia (Windows dice quale manca). In Impostazioni › Aggiornamenti c'è scritto quale variante è installata; una
 variante leggera si aggiorna solo con una variante leggera: se una versione non ne ha una, l'app lo dice e non ti passa alla completa. Nella
 release il programma leggero si chiama `Baton-lite-net10.exe` (il numero è la versione di .NET) e sul disco resta sempre `Baton.exe`; si
@@ -733,7 +738,9 @@ con quella di riserva.
 
 ## Prestazioni
 
-Misure sull'eseguibile pubblicato, con 2000 download nell'elenco: finestra pronta in circa 4 s; righe virtualizzate (13
+**Velocità di download (1.5).** Baton 1.4.2 contro la 1.5, file da 524,3 MB (524.288.000 byte), 10 giri alternati più un riscaldamento, nessun altro download manager attivo; tutti i numeri e le condizioni sono in [docs/benchmarks.md](docs/benchmarks.md) e il benchmark si ripete con `tools/bench`. Tempi entro lo 0,3 % in tutti gli scenari (S1 32,97 contro 32,98 s per il motore, 32,91 contro 32,93 s end-to-end; S2 13,16 contro 13,20 s; S4 65,72 contro 65,72 s): il collegamento è il limite. Cambia il costo: CPU dal 20 al 46 % in meno, primo byte end-to-end dal 56 al 68 % prima, 12 risposte `429` per giro in S4 come prima. Con dieci download dallo stesso sito (S7, solo motore) il tempo totale è lo stesso (165,21 contro 165,03 s), ma le connessioni aperte passano da 162 a 46, l'ultimo download parte dopo 154 ms invece di 33 s e i commit sul database da 1.674 a 333.
+
+**Interfaccia.** Misure sull'eseguibile pubblicato, con 2000 download nell'elenco: finestra pronta in circa 4 s; righe virtualizzate (13
 create per la parte visibile, riciclate scorrendo); 40 pagine di scorrimento in 0,6 s, otto salti attraverso l'elenco in
 0,15 s, due ordinamenti per dimensione in 0,2 s, ricerca filtrata subito dopo la pausa di digitazione. Memoria nell'area di
 notifica dopo 30 s: 66 MB di working set e 81 MB privati con 2000 download (163/97 MB prima della 1.0), 24/43 MB con

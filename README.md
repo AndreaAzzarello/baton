@@ -17,13 +17,18 @@
 
 <p align="center"><b>English</b> · <a href="README.it.md">Italiano</a></p>
 
+> **A 524.3 MB file (524,288,000 bytes) in 32.9 s, 15.9 MB/s**: measured end to end with the real app, on the benchmark's S1 setup (8 connections, each capped at 2 MB/s, 40 ms latency; the setup allows 16 MB/s). Median of 10 alternated rounds, spread under 0.1 %.
+> The same file over one connection at that cap would take 262 s (a calculation, 524,288,000 / 2,000,000, not a measurement).
+> On these links Baton 1.5 takes the same time as Baton 1.4.2 (within 0.3 %): what changed is the cost around the transfer, 20 to 24 % less CPU and a first byte 56 to 68 % earlier, and ten downloads from one host open 46 connections instead of 162 (engine alone).
+> Conditions, every table and the commands to repeat it: [docs/benchmarks.md](docs/benchmarks.md).
+
 | Light theme | Dark theme |
 |---|---|
 | ![Baton's main window in the light theme, three downloads selected](docs/screenshots/main-light.png) | ![Baton's main window in the dark theme, three downloads selected](docs/screenshots/main-dark.png) |
 
 <p align="center"><img src="docs/screenshots/demo.gif" width="560" alt="Adding a download: the progress window shows eight connections working on the file's segments, then pause and resume"></p>
 
-<p align="center"><i>Screenshots and animation made with test data.</i></p>
+<p align="center"><i>Screenshots made with test data. The animation is real time, on the same server conditions as the benchmark (a 104.9 MB file, 104,857,600 bytes).</i></p>
 
 ## Why Baton?
 
@@ -67,9 +72,9 @@ needed. Pick one:
 | **winget** (once the package is accepted) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton`<br>`scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Extract `Baton-<version>-portable.zip` anywhere (also a USB stick) and run `Baton.exe`. | in the app |
-| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (about 17 MB instead of 166 MB): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
+| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (16.84 MB, 16,839,069 bytes, against 72.81 MB, 72,808,953 bytes, for the full portable zip): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
 
-The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download. Without
+The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download (unpacked, its `Baton.exe` is 34.57 MB, 34,572,876 bytes, against 165.87 MB, 165,868,156 bytes, for the full one; sizes measured on the 1.5 build, the released files can differ by a few bytes). Without
 the runtime it does not start (Windows says which one is missing). Settings › Updates tells which build you have, and a lite build
 only updates to a lite build (a release without one tells you instead of switching you to the full program). Get it from the zip, not
 from the bare `Baton-lite-net10.exe` file in the release, which is what the updater downloads.

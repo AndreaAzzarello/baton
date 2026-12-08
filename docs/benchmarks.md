@@ -326,7 +326,7 @@ Baton 1.4.2 (release verified by hash, 165,826,172 bytes) against the tree at `3
 | S7 | HEAD engine | 165.03 | 164.27 | 165.87 | 31.8 | 123 | 14.25 | 1.0 | 46 |
 
 How to read it:
-- **Time.** The rule of step 4 (nothing slower than 3 %) holds with a wide margin: the largest difference in any row is +0.4 % (S2 engine, 13.23 -> 13.27 s), the end-to-end rows differ by at most +0.3 %. The links are the limit in these scenarios, so what moves is the cost around them, not the time.
+- **Time.** The rule of step 4 (nothing slower than 3 %) holds with a wide margin: the largest difference in any row is +0.30 % (S2: 13.23 -> 13.27 s the engine, 13.16 -> 13.20 s end-to-end). The links are the limit in these scenarios, so what moves is the cost around them, not the time.
 - **Cost.** CPU time drops in every pair: engine -21 % (S1), -43 % (S2), -39 % (S4), -46 % (S7); end-to-end -20 %, -24 %, -23 %. First byte is 56 to 68 % earlier end-to-end (S1 91 -> 40 ms, S2 31 -> 10 ms, S4 92 -> 40 ms). Peak memory is the same (72-77 MB the engine, 196-200 MB the whole app).
 - **Wire.** S4: 12 answers `429` in every round of every client, as before. The extra bytes sent beyond one copy of the file are 0.0 MB (S7: 0.1 -> 0.0).
 - **S7, the one that changes.** Same total time, but 10 downloads from one host used to open 162 connections (median; 80 at once) and the last download waited a median 33.0 s for its first byte (up to 125 s); now 46 connections (at most 30 at once), the last one starts after 154 ms (median; up to 521 ms), the first download completes at 98.6 s instead of 159.1 s, and the database sees 333 commits instead of 1,674. Spread of the time falls from 6.2 % to 1.0 %.
@@ -359,6 +359,10 @@ Measured on a throw-away worktree of `39ff922`, Release, `dotnet publish src\Bat
 | `Baton.exe`, lite build (`en` + `it`): one file, no other file in the folder | 34,572,876 | 34.57 |
 | `batonctl.exe` (self-contained, trimmed; the same in both builds) | 15,544,868 | 15.54 |
 | `Baton-<version>-portable-lite.zip` (lite `Baton.exe`, `batonctl.exe`, `portable.flag`, licences, extension) | 16,838,945 | 16.84 |
+| Measured again at `0ddb80f` (step 4, build 1.5.0, after the fix O3b): full `Baton.exe` | 165,868,156 | 165.87 |
+| the same, lite `Baton.exe` (its bytes differ, the size does not: the single file is padded to its alignment) | 34,572,876 | 34.57 |
+| the same, `Baton-1.5.0-portable-lite.zip` (the commit hash inside `Baton.exe` moves the compressed size a little) | 16,839,069 | 16.84 |
+| the same, `Baton-1.5.0-portable.zip` (full `Baton.exe`; compared with the lite zip, not with the bare `Baton.exe`) | 72,808,953 | 72.81 |
 
 The zip stays under the 30 MB the plan set, and the lite program runs as one single file, which is what the updater needs (it replaces
 `Baton.exe` and nothing else). The lite build does not start on a PC without the runtime (the message is Windows' own, from the

@@ -23,7 +23,7 @@ quelle dei commit.
   italiano non cambia nulla; chi aveva scelto una lingua diversa da quella di Windows la sceglie di nuovo). Il database non cambia.
 - Corretti i test che restavano sull'inglese o sull'italiano scritto a mano; la galleria delle finestre controlla ogni lingua
   distribuita.
-- **Variante leggera** (`Baton-<versione>-portable-lite.zip`, circa 17 MB invece di 166 MB; `Baton.exe` leggero 34,57 MB): lo stesso
+- **Variante leggera** (`Baton-<versione>-portable-lite.zip`, 16,84 MB invece dei 72,81 MB dello zip portable completo; `Baton.exe` leggero 34,57 MB invece di 165,87 MB): lo stesso
   programma senza il .NET incluso, per chi ha già il .NET 10 Desktop Runtime. Impostazioni › Aggiornamenti dice quale variante è
   installata. Gli aggiornamenti scelgono il programma per nome esatto: la completa `Baton.exe`, la leggera `Baton-lite-net10.exe`
   (sul disco resta `Baton.exe`); non si prende più «il primo `.exe`» della release, e una variante non passa mai all'altra da sola. Una
