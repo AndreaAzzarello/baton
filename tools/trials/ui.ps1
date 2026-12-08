@@ -15,7 +15,11 @@ $root = [System.Windows.Automation.AutomationElement]::RootElement
 $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Window)
 $win = $null
 for ($i = 0; $i -lt 20 -and -not $win; $i++) {
-  $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  # Only a window of the trial app: a window of the same name in another process (the real app in the tray) is never taken.
+  $win = $null
+  foreach ($candidate in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+    if (Mine $candidate.Current.ProcessId) { $win = $candidate; break }
+  }
   if (-not $win) {
     # Owned dialogs are children of their owner window.
     $wcond = New-Object System.Windows.Automation.AndCondition($cond, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)))
@@ -74,11 +78,22 @@ switch ($Action) {
   "get"    { (Find $Name -Value).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
   "select" { (Find $Name -Item).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); "selected $Name" }
   "expand" { (Find $Name -Item).GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); "expanded $Name" }
+  "collapse" { (Find $Name -Item).GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse(); "collapsed $Name" }
+  # The names of the entries of a list or combo box (after "expand" for a combo box), in their order.
+  "items"  { foreach ($i in (Find $Name -Item).FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))) { $i.Current.Name } }
   "toggle" { (Find $Name -Toggle).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); "toggled $Name" }
   "focus"  { (Find $Name -Item).SetFocus(); "focused $Name" }
   "dump"   {
     $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($e in $all) { $c = $e.Current; if ($c.Name) { "{0,-14} {1}" -f $c.ControlType.ProgrammaticName.Replace('ControlType.', ''), $c.Name } }
+    # HelpText and ItemStatus follow the name when they hold something (a row's status text, its tooltip text).
+    foreach ($e in $all) {
+      $c = $e.Current
+      if (-not $c.Name) { continue }
+      $more = ''
+      if ($c.ItemStatus) { $more += " | status: $($c.ItemStatus)" }
+      if ($c.HelpText) { $more += " | help: $($c.HelpText)" }
+      "{0,-14} {1}{2}" -f $c.ControlType.ProgrammaticName.Replace('ControlType.', ''), $c.Name, $more
+    }
   }
   # As dump, with what a check needs: text box values, check boxes on/off, disabled controls.
   "state"  {

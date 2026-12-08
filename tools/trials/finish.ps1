@@ -33,7 +33,7 @@ $audioKeys = @(Get-ChildItem $audio -ErrorAction SilentlyContinue | Where-Object
 $trayIcons = "HKCU:\Control Panel\NotifyIconSettings"
 $trayKeys = @(Get-ChildItem $trayIcons -ErrorAction SilentlyContinue | Where-Object {
   $path = "$($_.GetValue('ExecutablePath'))"; $path -like "*\bin\Debug\*\Baton.exe" -or $path -like "*\bin\Debug\*DownloadManager.exe" -or $path -match $needle -or
-  $path -like "$((Resolve-Path "$PSScriptRoot\..\..").Path)\publish\*" }) # prepare.ps1 starts publish\Baton.exe once
+  $path -like "$((Resolve-Path "$PSScriptRoot\..\..").Path)\publish\*" -or $path -like "$env:LOCALAPPDATA\Baton-bench\tools\*" }) # prepare.ps1 starts publish\Baton.exe once; the bench starts the copies in Baton-bench\tools
 
 # Installer, winget and Scoop trials (install-trial.ps1): an "Installed apps" entry and shortcuts of a copy in the trial
 # folder, a trial Scoop in the user's PATH or configuration.
@@ -50,11 +50,20 @@ $envTraces = @(@($envPath -split ';' | Where-Object { $_ -match $needle }) + @($
 $scoopConfig = Join-Path $env:USERPROFILE '.config\scoop\config.json'
 $scoopConfigTrace = (Test-Path $scoopConfig) -and ((Get-Content $scoopConfig -Raw) -match $needle)
 
+# The bench server, a drive letter given by subst, and signature or feed files left by the updater trials.
+$benchServers = @(Get-CimInstance Win32_Process -Filter "Name='BenchServer.exe'")
+$substLines = @(subst | Where-Object { "$_" -match $needle })
+$leftFiles = @(Get-ChildItem $work -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq '.sig' -or $_.Name -eq 'latest.json' })
+
 "trial apps: $(@($apps).Count) | test site: $(@($site).Count) | Firefox autostart: $(@($autostart).Count) | Firefox registry values: $($mozValues.Count) | shell cache: $(@($muiValues).Count) | audio: $($audioKeys.Count) | tray icon cache: $($trayKeys.Count)"
 "installed apps entry: $($setupEntry.Count) | shortcuts: $($links.Count) | PATH/SCOOP: $($envTraces.Count) | scoop config: $([int]$scoopConfigTrace)"
+"bench servers: $($benchServers.Count) | subst of the trial folder: $($substLines.Count) | .sig and latest.json files: $($leftFiles.Count)"
 if (-not $Apply) { "(report only; run with -Apply to clean up)"; return }
 
 $apps | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; "stopped app $($_.ProcessId)" }
+$benchServers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; "stopped bench server $($_.ProcessId)" }
+foreach ($line in $substLines) { $drive = "$line".Substring(0, 2); subst $drive /d; "removed subst $drive" }
+$leftFiles | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; "removed $($_.FullName)" }
 $site | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; "stopped site $($_.ProcessId)" }
 $autostart | ForEach-Object { Remove-ItemProperty $run -Name $_.Name; "removed autostart $($_.Name)" }
 foreach ($v in $mozValues) { Remove-ItemProperty -LiteralPath $v.Key -Name $v.Name }

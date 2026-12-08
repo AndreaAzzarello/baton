@@ -294,6 +294,8 @@ internal sealed class Bench
         if (random.NextDouble() < Double(q, "p503"))
         {
             ctx.Response.StatusCode = 503;
+            if (Long(q, "retry") > 0)
+                ctx.Response.Headers.RetryAfter = Long(q, "retry").ToString(CultureInfo.InvariantCulture);
             record.Status = 503;
             record.From = start; // the log shows which bytes were refused (to match the retry)
             return;
@@ -550,6 +552,15 @@ internal static class SelfTest
             capped.Where(r => r.StatusCode == HttpStatusCode.TooManyRequests).All(r => r.Headers.RetryAfter is not null), string.Join(',', capped.Select(r => (int)r.StatusCode)));
         var log = await client.GetFromJsonAsync<Record[]>($"{baseUrl}/log?group=cap");
         Check("log has one record per request", log?.Length == 6, $"{log?.Length}");
+
+        // A 503 says how long to wait when the address has `retry` (a long wait is what the app's "attempt N failed, retrying at" trial needs),
+        // and says nothing when it has not.
+        using (var with = await client.GetAsync($"{baseUrl}/f/r1.bin?size=1000&p503=1&retry=600&group=r503"))
+        using (var without = await client.GetAsync($"{baseUrl}/f/r2.bin?size=1000&p503=1&group=r503b"))
+            Check("503 carries Retry-After only with retry=",
+                with.StatusCode == HttpStatusCode.ServiceUnavailable && with.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(600) &&
+                without.StatusCode == HttpStatusCode.ServiceUnavailable && without.Headers.RetryAfter is null,
+                $"{(int)with.StatusCode} {with.Headers.RetryAfter?.Delta}, {(int)without.StatusCode} {without.Headers.RetryAfter?.Delta}");
 
         // Faults follow the bytes asked for, not the order: the same ranges asked in the opposite order, and with a one-byte probe
         // in front, get the same answers (a 503 or not, a cut at the same place).
