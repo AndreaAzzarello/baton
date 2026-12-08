@@ -309,7 +309,7 @@ public sealed class AppSettings
     public int MaxConnectionsPerServer { get; set; } = 16;
     public string UserAgent { get; set; } = DefaultUserAgent;
 
-    public const string DefaultUserAgent = "Baton/1.4";
+    public const string DefaultUserAgent = "Baton/1.5";
 
     /// <summary>
     /// The default of an earlier version ("Baton/1.2", or "DownloadManager/1.0" from before the rename), saved as is: it
