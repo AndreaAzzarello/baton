@@ -99,8 +99,9 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
     public async Task AKillAfterTheDownloadEnded_IsNotAProof_AndTheRoundIsMadeAgain()
     {
         // 6 MB at 4 x 1 MB/s lasts about 1.5 s: a kill 4 s late finds it finished.
-        var proofs = await KillAndResume(Slow(6_000_000), rounds: 3, attemptsPerRound: 2, minProofRounds: 3,
+        var (proofs, late) = await KillAndResume(Slow(6_000_000), rounds: 3, attemptsPerRound: 2, minProofRounds: 3,
             extraKillDelayMs: (round, attempt) => round == 1 && attempt == 0 ? 4000 : 0);
+        Assert.Equal(1, late);   // the injected kill really came after the end, and was made again
         Assert.Equal(3, proofs);
     }
 
@@ -114,8 +115,8 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
         Assert.Contains("the test proves nothing", failure.Message);
     }
 
-    /// <summary>Returns the number of rounds that killed a download in progress and resumed it to the same file.</summary>
-    private async Task<int> KillAndResume(ServedFile file, int rounds, int attemptsPerRound, int minProofRounds, Func<int, int, int> extraKillDelayMs)
+    /// <summary>Returns the number of rounds that killed a download in progress and resumed it to the same file, and the kills that came after the end.</summary>
+    private async Task<(int Proofs, int LateKills)> KillAndResume(ServedFile file, int rounds, int attemptsPerRound, int minProofRounds, Func<int, int, int> extraKillDelayMs)
     {
         var host = HostPath();
         Assert.True(File.Exists(host), $"build tests/Baton.CrashHost first: {host}");
@@ -161,8 +162,14 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
                 var record = Assert.Single(store.LoadAll());
                 if (EndedBeforeTheKill(record, folder))
                 {
+                    // Not a kill in the middle of a download: no proof of resuming, the round is made again. It still proves that a download
+                    // that ended did end whole: a completion (or a move of the part file) before every byte was written must not pass as "late".
+                    var ended = Directory.EnumerateFiles(folder).Where(f => !f.EndsWith(".part", StringComparison.Ordinal)).ToList();
+                    Assert.True(ended.Count == 1, $"round {round}: the download ended before the kill but the folder holds {ended.Count} finished files (seed {Seed})");
+                    Assert.True(file.Sha256 == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ended[0]))),
+                        $"round {round}: the download ended before the kill but the file differs (seed {Seed})");
                     lateKills++;
-                    continue;   // not a kill in the middle of a download: no proof, make the round again
+                    continue;
                 }
 
                 resumedFrom.Add(record.Segments.Sum(s => s.Written));
@@ -193,11 +200,12 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
         }
 
         var proofs = resumedFrom.Count;
-        output.WriteLine($"proof rounds: {proofs} of {rounds}, kills after the download ended: {lateKills}");
+        var fractions = resumedFrom.Select(b => 100.0 * b / file.Content.Length).DefaultIfEmpty(0).ToList();
+        output.WriteLine($"proof rounds: {proofs} of {rounds}, kills after the download ended: {lateKills}, saved at the kill {fractions.Min():0.0}% to {fractions.Max():0.0}% of the file");
         Assert.True(proofs >= minProofRounds,
             $"only {proofs} of {rounds} rounds had a part file at the kill ({lateKills} kills came after the download ended): the test proves nothing about a kill in the middle of a download (needed {minProofRounds}); the PC is too slow for the served file");
         // The rounds really resumed from saved progress, not from nothing.
         Assert.True(resumedFrom.Count(b => b > 0) >= proofs * 9 / 10, $"too few rounds had saved progress: {string.Join(',', resumedFrom)}");
-        return proofs;
+        return (proofs, lateKills);
     }
 }
