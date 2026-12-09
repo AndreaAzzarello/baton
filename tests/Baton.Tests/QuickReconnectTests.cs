@@ -23,6 +23,33 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
+    /// <summary>
+    /// The ordinary backoff base, wide on purpose: a quick reconnection (about 100 ms) and the lowest ordinary wait (0.8 x this) are then far
+    /// apart, so the checks below are relative ("much shorter than the lowest backoff", "not shorter than it") and no absolute limit in
+    /// milliseconds decides: a slow machine adds tens or hundreds of milliseconds to every gap.
+    /// </summary>
+    private static readonly TimeSpan Base = TimeSpan.FromMilliseconds(1500);
+
+    private sealed class LowestRandom : Random
+    {
+        public override double NextDouble() => 0;
+    }
+
+    /// <summary>The shortest wait the engine's own backoff gives after the n-th failure in a row (its random factor at its lowest).</summary>
+    private static TimeSpan LowestBackoff(int failures) => DownloadJob.BackoffDelay(Base, failures, new LowestRandom());
+
+    /// <summary>A quick reconnection is shorter than half of the lowest first backoff: more than the wait it replaces, never reached by it.</summary>
+    private static double QuickCeilingMs => LowestBackoff(1).TotalMilliseconds / 2;
+
+    /// <summary>...and it is not instantaneous: it waits for about half of the configured quick delay at least (the delay varies by +-25 %).</summary>
+    private static double QuickFloorMs => Options().QuickReconnectDelay.TotalMilliseconds * 0.5;
+
+    private static void AssertQuick(double gap, string what) =>
+        Assert.True(gap < QuickCeilingMs && gap >= QuickFloorMs, $"{what}: {gap:N0} ms, a quick reconnection is {QuickFloorMs:N0}-{QuickCeilingMs:N0} ms");
+
+    private static void AssertBackoff(double gap, int failures, string what) =>
+        Assert.True(gap >= LowestBackoff(failures).TotalMilliseconds, $"{what}: {gap:N0} ms, the backoff after failure {failures} is at least {LowestBackoff(failures).TotalMilliseconds:N0} ms");
+
     private static EngineOptions Options() => new()
     {
         MaxConnections = 1,
@@ -30,7 +57,7 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         BufferSize = 16 * 1024,
         ReadTimeout = TimeSpan.FromSeconds(10),
         MaxRetries = 10,
-        RetryBaseDelay = TimeSpan.FromMilliseconds(400),
+        RetryBaseDelay = Base,
         CheckpointInterval = TimeSpan.FromMilliseconds(200),
         Budget = new ConnectionBudget(() => 16),
     };
@@ -57,8 +84,11 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         // 1.5 MiB in pieces of 300 KiB: five cuts, the server never lets a connection finish a megabyte.
         var (_, gaps) = await RunAsync("cut300.bin", 1500 * 1024, 300 * 1024);
         Assert.True(gaps.Length >= 5, $"{gaps.Length} reconnections");
-        Assert.All(gaps.Take(3), g => Assert.True(g < 300, $"quick reconnection took {g:N0} ms"));
-        Assert.All(gaps.Skip(3).Take(2), g => Assert.True(g >= 300, $"backoff took only {g:N0} ms"));
+        for (var i = 0; i < 3; i++)
+            AssertQuick(gaps[i], $"reconnection {i + 1}");
+        // Each cut came after progress, which starts the failure count again: every ordinary wait is the first backoff.
+        AssertBackoff(gaps[3], 1, "reconnection 4");
+        AssertBackoff(gaps[4], 1, "reconnection 5");
         Assert.True(gaps.Length <= 6, $"{gaps.Length} reconnections: a storm"); // never a reconnection storm
     }
 
@@ -67,7 +97,8 @@ public sealed class QuickReconnectTests : IAsyncLifetime
     {
         var (_, gaps) = await RunAsync("cut100.bin", 400 * 1024, 100 * 1024);
         Assert.True(gaps.Length >= 3);
-        Assert.All(gaps.Take(3), g => Assert.True(g >= 300, $"reconnection after {g:N0} ms"));
+        for (var i = 0; i < 3; i++)
+            AssertBackoff(gaps[i], 1, $"reconnection {i + 1}");
     }
 
     [Fact]
@@ -76,7 +107,8 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         // Every connection delivers about 1.2 MiB before the cut: five cuts in a row, all quick.
         var (_, gaps) = await RunAsync("cut12.bin", 6 * 1024 * 1024, 1200 * 1024);
         Assert.True(gaps.Length >= 5, $"{gaps.Length} reconnections");
-        Assert.All(gaps, g => Assert.True(g < 300, $"reconnection after {g:N0} ms"));
+        for (var i = 0; i < gaps.Length; i++)
+            AssertQuick(gaps[i], $"reconnection {i + 1}");
     }
 
     [Fact]
@@ -94,7 +126,9 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(_dir, "refused.bin")))));
         var gaps = Gaps("refused.bin");
         Assert.True(gaps.Length >= 2, $"{gaps.Length} gaps");
-        Assert.True(gaps[0] < 300, $"quick reconnection took {gaps[0]:N0} ms");
-        Assert.InRange(gaps[1], 300, 560);
+        AssertQuick(gaps[0], "the reconnection after the cut");
+        // After the refusal the wait is the first backoff (0.8-1.2 x the base), not the second (1.6-2.4 x) that a quick reconnection counted as a failure would give.
+        AssertBackoff(gaps[1], 1, "the wait after the refusal");
+        Assert.True(gaps[1] < LowestBackoff(2).TotalMilliseconds, $"the wait after the refusal took {gaps[1]:N0} ms: it is the doubled backoff");
     }
 }
