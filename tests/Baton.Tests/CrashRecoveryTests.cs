@@ -79,6 +79,13 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
+    /// <summary>The hash is read from the file as a stream: the test does not load a 24 MB file into memory next to the timing tests that run with it.</summary>
+    private static string Sha256Of(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+    }
+
     /// <summary>1 MB/s per request; the served file is the same bytes each time, so the resumed part can be checked against it.</summary>
     private static ServedFile Slow(int size) => new() { Content = TestFileServer.RandomBytes(size, seed: 7), Throttle = _ => 1_000_000 };
 
@@ -166,7 +173,7 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
                     // that ended did end whole: a completion (or a move of the part file) before every byte was written must not pass as "late".
                     var ended = Directory.EnumerateFiles(folder).Where(f => !f.EndsWith(".part", StringComparison.Ordinal)).ToList();
                     Assert.True(ended.Count == 1, $"round {round}: the download ended before the kill but the folder holds {ended.Count} finished files (seed {Seed})");
-                    Assert.True(file.Sha256 == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ended[0]))),
+                    Assert.True(file.Sha256 == Sha256Of(ended[0]),
                         $"round {round}: the download ended before the kill but the file differs (seed {Seed})");
                     lateKills++;
                     continue;
@@ -192,7 +199,7 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
                 }
 
                 var path = service.GetSnapshot(record.Id)!.FinalPath!;
-                Assert.True(file.Sha256 == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))),
+                Assert.True(file.Sha256 == Sha256Of(path),
                     $"round {round}: the resumed file differs (seed {Seed}, kill delays so far {string.Join(',', delays)}, saved {resumedFrom[^1]} of {file.Content.Length} bytes)");
                 _server.Add("crash.bin", file);   // slow again for the next round
                 break;
