@@ -99,31 +99,10 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
 
     [Fact]
     public async Task KilledAtRandomMoments_ResumesToTheSameFile() =>
-        await KillAndResume(Slow(FileSize), Rounds, AttemptsPerRound, MinProofRounds, extraKillDelayMs: (_, _) => 0);
+        await KillAndResume(Slow(FileSize), Rounds, AttemptsPerRound, MinProofRounds);
 
-    /// <summary>The injected late kill (a loaded PC): those attempts end after the download, are not counted and are made again.</summary>
-    [Fact]
-    public async Task AKillAfterTheDownloadEnded_IsNotAProof_AndTheRoundIsMadeAgain()
-    {
-        // 6 MB at 4 x 1 MB/s lasts about 1.5 s: a kill 4 s late finds it finished.
-        var (proofs, late) = await KillAndResume(Slow(6_000_000), rounds: 3, attemptsPerRound: 2, minProofRounds: 3,
-            extraKillDelayMs: (round, attempt) => round == 1 && attempt == 0 ? 4000 : 0);
-        Assert.Equal(1, late);   // the injected kill really came after the end, and was made again
-        Assert.Equal(3, proofs);
-    }
-
-    [Fact]
-    public async Task TooFewRoundsKilledInProgress_FailTheTestWithAClearMessage()
-    {
-        // Every kill is late: no round proves anything, and the test must say so instead of passing.
-        var failure = await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => KillAndResume(Slow(6_000_000), rounds: 2, attemptsPerRound: 1, minProofRounds: 1,
-            extraKillDelayMs: (_, _) => 4000));
-        Assert.Contains("had a part file at the kill", failure.Message);
-        Assert.Contains("the test proves nothing", failure.Message);
-    }
-
-    /// <summary>Returns the number of rounds that killed a download in progress and resumed it to the same file, and the kills that came after the end.</summary>
-    private async Task<(int Proofs, int LateKills)> KillAndResume(ServedFile file, int rounds, int attemptsPerRound, int minProofRounds, Func<int, int, int> extraKillDelayMs)
+    /// <summary>Kills real downloads and resumes them; how the rounds are counted is <see cref="RoundRule"/> (tested without any process in <see cref="CrashRoundRuleTests"/>).</summary>
+    private async Task KillAndResume(ServedFile file, int rounds, int attemptsPerRound, int minProofRounds)
     {
         var host = HostPath();
         Assert.True(File.Exists(host), $"build tests/Baton.CrashHost first: {host}");
@@ -131,10 +110,12 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
         var random = new Random(Seed);
         var delays = new List<int>();
         var resumedFrom = new List<long>();
-        var lateKills = 0;
+        var log = new List<List<RoundRule.Attempt>>();
 
         for (var round = 0; round < rounds; round++)
         {
+            var attempts = new List<RoundRule.Attempt>();
+            log.Add(attempts);
             for (var attempt = 0; attempt < attemptsPerRound; attempt++)
             {
                 var folder = Path.Combine(_root, $"r{round}-{attempt}");
@@ -156,7 +137,7 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
                     }
                     var delay = random.Next(0, 500);
                     delays.Add(delay);
-                    await Task.Delay(delay + extraKillDelayMs(round, attempt));
+                    await Task.Delay(delay);
                 }
                 finally
                 {
@@ -175,10 +156,11 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
                     Assert.True(ended.Count == 1, $"round {round}: the download ended before the kill but the folder holds {ended.Count} finished files (seed {Seed})");
                     Assert.True(file.Sha256 == Sha256Of(ended[0]),
                         $"round {round}: the download ended before the kill but the file differs (seed {Seed})");
-                    lateKills++;
+                    attempts.Add(RoundRule.Attempt.EndedBeforeTheKill);
                     continue;
                 }
 
+                attempts.Add(RoundRule.Attempt.InProgress);
                 resumedFrom.Add(record.Segments.Sum(s => s.Written));
                 // O6: whatever the dead process saved as written is on disk and equal to the file (it never saved a byte that was still in its buffer).
                 AssertSavedBytesAreOnDisk(record, file.Content, round);
@@ -206,13 +188,13 @@ public sealed class CrashRecoveryTests(Xunit.Abstractions.ITestOutputHelper outp
             }
         }
 
-        var proofs = resumedFrom.Count;
+        var tally = RoundRule.Count(log, attemptsPerRound);
+        Assert.Equal(resumedFrom.Count, tally.Proofs);
         var fractions = resumedFrom.Select(b => 100.0 * b / file.Content.Length).DefaultIfEmpty(0).ToList();
-        output.WriteLine($"proof rounds: {proofs} of {rounds}, kills after the download ended: {lateKills}, saved at the kill {fractions.Min():0.0}% to {fractions.Max():0.0}% of the file");
-        Assert.True(proofs >= minProofRounds,
-            $"only {proofs} of {rounds} rounds had a part file at the kill ({lateKills} kills came after the download ended): the test proves nothing about a kill in the middle of a download (needed {minProofRounds}); the PC is too slow for the served file");
+        output.WriteLine($"proof rounds: {tally.Proofs} of {rounds}, kills after the download ended: {tally.LateKills}, saved at the kill {fractions.Min():0.0}% to {fractions.Max():0.0}% of the file");
+        var failure = RoundRule.Failure(tally, rounds, minProofRounds);
+        Assert.True(failure is null, failure);
         // The rounds really resumed from saved progress, not from nothing.
-        Assert.True(resumedFrom.Count(b => b > 0) >= proofs * 9 / 10, $"too few rounds had saved progress: {string.Join(',', resumedFrom)}");
-        return (proofs, lateKills);
+        Assert.True(resumedFrom.Count(b => b > 0) >= tally.Proofs * 9 / 10, $"too few rounds had saved progress: {string.Join(',', resumedFrom)}");
     }
 }
