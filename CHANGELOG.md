@@ -41,6 +41,8 @@ quelle dei commit.
   e simili finiscono con i puntini di sospensione e il suggerimento (tooltip) della cella li mostra per intero, con la nota della riga se c'è;
   vale anche per chi ha già salvato la larghezza delle colonne. Larghezze predefinite ritoccate (Stato, Tempo rimasto, Dimensione, Avanzamento,
   Aggiunto) perché «Connessione…» e l'intestazione «Tempo rimasto» non siano più tagliate di 2 px alla finestra predefinita.
+  Chi ha già salvato le larghezze delle colonne le mantiene: «Connessione…» può finire con i puntini e «Tempo rimasto» resta corta di 2 px
+  finché non usa «Reimposta colonne» (menu dell'intestazione).
 
 ## [1.4.2] — 2026-11-17
 
