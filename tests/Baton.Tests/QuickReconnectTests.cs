@@ -62,20 +62,49 @@ public sealed class QuickReconnectTests : IAsyncLifetime
         Budget = new ConnectionBudget(() => 16),
     };
 
-    /// <summary>Time between the starts of the data requests (the one-byte probe left out), in milliseconds.</summary>
-    private double[] Gaps(string name)
+    /// <summary>
+    /// The wait before each next data request (the one-byte probe left out), in milliseconds: from the moment the server cut the previous
+    /// one (<paramref name="cuts"/>, in order) to the start of the next; after a response that was not cut (a refusal), from its start.
+    /// Not from the start of the previous request: that would count the time the transfer took, which a loaded machine stretches to seconds.
+    /// </summary>
+    private double[] Gaps(string name, IReadOnlyList<DateTime> cuts)
     {
         var data = _server.Requests.Where(r => r.Path.EndsWith(name) && !(r.From == 0 && r.To == 0)).Select(r => r.At).ToList();
-        return data.Zip(data.Skip(1), (a, b) => (b - a).TotalMilliseconds).ToArray();
+        return data.Zip(data.Skip(1), (a, b) => (b - a).TotalMilliseconds).Select((fromStart, i) => i < cuts.Count ? (data[i + 1] - cuts[i]).TotalMilliseconds : fromStart).ToArray();
+    }
+
+    /// <summary>The gate of the cut (see <see cref="ClientHasReadAsync"/>), noting when each cut happens.</summary>
+    private static List<DateTime> CutAfterTheClientRead(ServedFile file, DownloadJob job)
+    {
+        var cuts = new List<DateTime>();
+        file.BeforeCut = async (from, sent) =>
+        {
+            await ClientHasReadAsync(job, from + sent);
+            lock (cuts) cuts.Add(DateTime.UtcNow);
+        };
+        return cuts;
+    }
+
+    /// <summary>
+    /// The cut waits until the client has read what the server sent: an abort throws away what is still unread, and on a loaded machine that
+    /// could be most of it, so the connection would not have "delivered" what the test says (the rules count the bytes the client read).
+    /// Progress of the job, not time: the position of the file is the bytes read, as the single connection here starts where the last stopped.
+    /// </summary>
+    private static async Task ClientHasReadAsync(DownloadJob job, long position)
+    {
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (job.BytesDownloaded < position - 16 * 1024 && DateTime.UtcNow < until)
+            await Task.Delay(5);
     }
 
     private async Task<(ServedFile File, double[] Gaps)> RunAsync(string name, int size, int cutAfter)
     {
         var file = new ServedFile { Content = TestFileServer.RandomBytes(size, 5), FailAfterBytes = cutAfter, FailRequests = int.MaxValue };
         var job = new DownloadJob(new DownloadRecord { Id = 1, Url = _server.Add(name, file), Directory = _dir }, _http, new RateLimiter(), Options());
+        var cuts = CutAfterTheClientRead(file, job);
         await job.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(_dir, name)))));
-        return (file, Gaps(name));
+        return (file, Gaps(name, cuts));
     }
 
     [Fact]
@@ -122,9 +151,10 @@ public sealed class QuickReconnectTests : IAsyncLifetime
             AllowFirstRequests = 1, RejectRequests = 1, RejectStatus = 503,
         };
         var job = new DownloadJob(new DownloadRecord { Id = 1, Url = _server.Add("refused.bin", file), Directory = _dir }, _http, new RateLimiter(), Options());
+        var cuts = CutAfterTheClientRead(file, job);
         await job.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(_dir, "refused.bin")))));
-        var gaps = Gaps("refused.bin");
+        var gaps = Gaps("refused.bin", cuts);
         Assert.True(gaps.Length >= 2, $"{gaps.Length} gaps");
         AssertQuick(gaps[0], "the reconnection after the cut");
         // After the refusal the wait is the first backoff (0.8-1.2 x the base), not the second (1.6-2.4 x) that a quick reconnection counted as a failure would give.

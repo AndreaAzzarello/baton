@@ -30,6 +30,12 @@ public sealed class ServedFile
     /// <summary>Every response stops sending after this many bytes (a multiple of 16 KiB) and stays silent until the client closes it; 0 = never.</summary>
     public int StallAfterBytes { get; set; }
     public int FailRequests { get; set; }
+
+    /// <summary>
+    /// Called before a response is aborted (range start, bytes sent so far): the abort waits for it. A test that needs the client to have
+    /// READ what was sent (an abort throws away what the client has not read yet) waits on the client's own progress here, not on time.
+    /// </summary>
+    public Func<long, long, Task>? BeforeCut { get; set; }
     internal int Failed;
 
     /// <summary>The first N requests are refused with 429 Too Many Requests.</summary>
@@ -304,6 +310,8 @@ public sealed class TestFileServer : IAsyncDisposable
             if (fail && sent + count > file.FailAfterBytes)
             {
                 await ctx.Response.Body.FlushAsync();
+                if (file.BeforeCut is { } gate)
+                    await gate(from, sent);
                 await Task.Delay(50); // the reset of an abort throws away what the client has not read yet: let it read what was sent
                 ctx.Abort();
                 return;
