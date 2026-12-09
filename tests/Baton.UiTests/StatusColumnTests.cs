@@ -52,6 +52,9 @@ public sealed class StatusColumnTests : IDisposable
         Row("failed.bin", DownloadStatus.Failed, error: "Refused"),
     ];
 
+    /// <summary>The list's width and height in the main window at its default size (measured: 1014 x 444 DIPs).</summary>
+    private const double ListWidth = 1014, ListHeight = 444;
+
     /// <summary>Rows whose text is too long for the default column in some language (see the test).</summary>
     private static readonly HashSet<string> Long = ["waiting.bin", "note.bin", "checking.bin", "problem.bin"];
 
@@ -75,6 +78,10 @@ public sealed class StatusColumnTests : IDisposable
                 {
                     window.Show();
                     var grid = (DataGrid)window.FindName("Grid");
+                    // The size the list has in a window of 1280 x 640 on a large screen. Windows does not let a window grow past the screen, so on a
+                    // small one (a CI runner: 1024 px) the columns would be squeezed far more: the list gets its size here, whatever the screen.
+                    grid.Width = ListWidth;
+                    grid.Height = ListHeight;
                     grid.ItemsSource = rows;
                     Pump();
                     window.UpdateLayout();
