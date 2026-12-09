@@ -72,9 +72,9 @@ needed. Pick one:
 | **winget** (once the package is accepted) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton`<br>`scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Extract `Baton-<version>-portable.zip` anywhere (also a USB stick) and run `Baton.exe`. | in the app |
-| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (16.84 MB, 16,839,155 bytes, against 72.81 MB, 72,809,043 bytes, for the full portable zip): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
+| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (17.42 MB, 17,416,069 bytes, against 75.32 MB, 75,316,627 bytes, for the full portable zip): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
 
-The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download (unpacked, its `Baton.exe` is 34.57 MB, 34,572,876 bytes, against 165.87 MB, 165,868,156 bytes, for the full one; sizes measured on the 1.5 build, the released files can differ by a few bytes). Without
+The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download (unpacked, its `Baton.exe` is 34.57 MB, 34,572,876 bytes, against 165.87 MB, 165,868,156 bytes, for the full one; sizes of the released 1.5.0 files). Without
 the runtime it does not start (Windows says which one is missing). Settings › Updates tells which build you have, and a lite build
 only updates to a lite build (a release without one tells you instead of switching you to the full program). Get it from the zip, not
 from the bare `Baton-lite-net10.exe` file in the release, which is what the updater downloads.

@@ -363,7 +363,8 @@ Measured on a throw-away worktree of `39ff922`, Release, `dotnet publish src\Bat
 | the same, lite `Baton.exe` (its bytes differ, the size does not: the single file is padded to its alignment) | 34,572,876 | 34.57 |
 | the same, `Baton-1.5.0-portable-lite.zip` (the commit hash inside `Baton.exe` moves the compressed size a little) | 16,839,069 | 16.84 |
 | the same, `Baton-1.5.0-portable.zip` (full `Baton.exe`; compared with the lite zip, not with the bare `Baton.exe`) | 72,808,953 | 72.81 |
-| At `00a1865` (the Status column fix, build with `ContinuousIntegrationBuild`): full `Baton.exe` 165,868,156 and lite 34,572,876 (unchanged); `Baton-1.5.0-portable-lite.zip` 16,839,155 and `Baton-1.5.0-portable.zip` 72,809,043 (the READMEs quote these) | | |
+| At `00a1865` (the Status column fix, build with `ContinuousIntegrationBuild`): full `Baton.exe` 165,868,156 and lite 34,572,876 (unchanged); `Baton-1.5.0-portable-lite.zip` 16,839,155 and `Baton-1.5.0-portable.zip` 72,809,043 (the zip sizes of the first local builds) | | |
+| The released 1.5.0 files, built by the release workflow on the CI (Inno and the zips are made by PowerShell 7 there): `Baton-1.5.0-portable-lite.zip` 17,416,069 and `Baton-1.5.0-portable.zip` 75,316,627; `Baton.exe` 165,868,156 and lite 34,572,876 are the same bytes as the local build (the READMEs quote these) | | |
 
 The zip stays under the 30 MB the plan set, and the lite program runs as one single file, which is what the updater needs (it replaces
 `Baton.exe` and nothing else). The lite build does not start on a PC without the runtime (the message is Windows' own, from the

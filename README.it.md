@@ -75,7 +75,7 @@ Nessuna modalità richiede diritti di amministratore. Il primo avvio propone car
 | **winget** (quando il pacchetto sarà accettato) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton` e `scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Estrai `Baton-<versione>-portable.zip` dove vuoi (anche una chiavetta) e avvia `Baton.exe`. | dall'app |
-| **Portable, leggera** | Estrai `Baton-<versione>-portable-lite.zip` (16,84 MB, 16.839.155 byte, contro 72,81 MB, 72.809.043 byte, dello zip portable completo): lo stesso programma, ma richiede il [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installato. Scoop: `scoop install baton/baton-lite`. | dall'app (resta leggera) |
+| **Portable, leggera** | Estrai `Baton-<versione>-portable-lite.zip` (17,42 MB, 17.416.069 byte, contro 75,32 MB, 75.316.627 byte, dello zip portable completo): lo stesso programma, ma richiede il [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installato. Scoop: `scoop install baton/baton-lite`. | dall'app (resta leggera) |
 | **Solo l'eseguibile** (come fino alla 1.2) | `Baton.exe` in una cartella tua; dati in `%LOCALAPPDATA%\Baton`. | dall'app |
 
 **Installer** (Inno Setup, inglese e italiano secondo la lingua di Windows, tema chiaro o scuro come Windows): installa per
@@ -96,7 +96,7 @@ elenco, impostazioni, log): la risposta predefinita è tenerli, e una disinstall
 scaricati non vengono mai cancellati.
 
 **Variante leggera**: per chi ha già il .NET 10 Desktop Runtime. È lo stesso Baton in un download molto più piccolo: `Baton.exe`
-pesa 34.572.876 byte (34,57 MB) contro 165.868.156 (165,87 MB) della completa, e lo zip portable leggero 16.839.155 byte (16,84 MB) contro 72.809.043 (72,81 MB) di quello completo (misure sulla build 1.5: i file della release possono differire di qualche byte).
+pesa 34.572.876 byte (34,57 MB) contro 165.868.156 (165,87 MB) della completa, e lo zip portable leggero 17.416.069 byte (17,42 MB) contro 75.316.627 (75,32 MB) di quello completo (misure sui file della release 1.5.0).
 Senza il runtime non si avvia (Windows dice quale manca). In Impostazioni › Aggiornamenti c'è scritto quale variante è installata; una
 variante leggera si aggiorna solo con una variante leggera: se una versione non ne ha una, l'app lo dice e non ti passa alla completa. Nella
 release il programma leggero si chiama `Baton-lite-net10.exe` (il numero è la versione di .NET) e sul disco resta sempre `Baton.exe`; si
