@@ -166,7 +166,9 @@ public sealed class ServiceTests : IAsyncLifetime
         using var store = new DownloadStore(DbPath);
         store.SaveSettings(new AppSettings { DownloadFolder = _dir });
         await using var service = new DownloadService(store, engineTemplate: Fast);
-        var ids = new[] { "a.bin", "b.bin" }.Select(n => service.Add(_server.Add(n, new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024, n.Length) }))).ToList();
+        // Different sizes: with the same size (and the server's one ETag) the second download is paused as a possible duplicate (rule 3) when its
+        // answer comes after the first has finished, and this test would wait for it in vain.
+        var ids = new[] { "a.bin", "b.bin" }.Select((n, i) => service.Add(_server.Add(n, new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 + i, n.Length) }))).ToList();
         await WaitUntil(() => service.GetSnapshots().All(s => s.Status == DownloadStatus.Completed), TimeSpan.FromSeconds(15));
         var files = ids.Select(id => service.GetSnapshot(id)!.FinalPath!).ToList();
 

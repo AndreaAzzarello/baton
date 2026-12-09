@@ -275,6 +275,25 @@ public sealed class DuplicateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SameSizeAndEtag_WhileTheFirstIsStillInTheList_PausesTheSecond_EvenWithOtherBytes()
+    {
+        // Rule 3 looks at the size and the ETag only, never at the bytes: this is what stopped two test files that only had the same size.
+        var first = _server.Add("one.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024, 1) });
+        var same = _server.Add("two.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024, 2) });
+        var other = _server.Add("three.bin", new ServedFile { Content = TestFileServer.RandomBytes(64 * 1024 + 1, 3) });
+        using var store = Store();
+        await using var service = new DownloadService(store, engineTemplate: Fast, autoTick: false);
+        Assert.Equal(DownloadStatus.Completed, (await Finished(service, service.Add(first))).Status);   // still listed
+
+        var paused = service.Add(same);
+        await WaitFor(() => service.GetSnapshot(paused)!.Status == DownloadStatus.Paused);
+        Assert.Contains("one.bin", service.GetSnapshot(paused)!.Error);   // "possible duplicate of one.bin: waiting for your choice"
+        Assert.Empty(Directory.GetFiles(_dir, "*.part", SearchOption.AllDirectories));
+
+        Assert.Equal(DownloadStatus.Completed, (await Finished(service, service.Add(other))).Status);   // another size: no duplicate
+    }
+
+    [Fact]
     public async Task SameName_IsComparedWithTheFinalName_NotTheOneGuessedFromTheAddress()
     {
         // The address ends in "get.bin?id=1" but the server names the file "real.bin".
