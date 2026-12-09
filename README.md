@@ -72,7 +72,7 @@ needed. Pick one:
 | **winget** (once the package is accepted) | `winget install AndreaAzzarello.Baton` | `winget upgrade AndreaAzzarello.Baton` |
 | **Scoop** | `scoop bucket add baton https://github.com/AndreaAzzarello/scoop-baton`<br>`scoop install baton/baton` | `scoop update baton` |
 | **Portable** | Extract `Baton-<version>-portable.zip` anywhere (also a USB stick) and run `Baton.exe`. | in the app |
-| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (16.84 MB, 16,839,069 bytes, against 72.81 MB, 72,808,953 bytes, for the full portable zip): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
+| **Portable, lite** | Extract `Baton-<version>-portable-lite.zip` (16.84 MB, 16,839,155 bytes, against 72.81 MB, 72,809,043 bytes, for the full portable zip): the same program, but it needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed. Scoop: `scoop install baton/baton-lite`. | in the app (it stays lite) |
 
 The **lite** build is for PCs that already have the .NET 10 Desktop Runtime: it is the same Baton in a much smaller download (unpacked, its `Baton.exe` is 34.57 MB, 34,572,876 bytes, against 165.87 MB, 165,868,156 bytes, for the full one; sizes measured on the 1.5 build, the released files can differ by a few bytes). Without
 the runtime it does not start (Windows says which one is missing). Settings › Updates tells which build you have, and a lite build
