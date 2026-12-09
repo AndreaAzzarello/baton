@@ -84,6 +84,9 @@ public sealed class DownloadItemViewModel : ObservableObject
         _ => "",
     };
 
+    /// <summary>The whole status for the cell's tooltip (the column trims long texts), with the note of the row when there is one.</summary>
+    public string StatusToolTip => string.Join("\n\n", new[] { StatusText, _snapshot.Error }.Where(t => !string.IsNullOrEmpty(t)));
+
     /// <summary>Running first, then waiting, paused, failed and finished.</summary>
     public int StatusSort => Status switch
     {

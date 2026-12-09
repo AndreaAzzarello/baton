@@ -48,17 +48,13 @@ public sealed class WindowGalleryTests : IDisposable
         var shots = Environment.GetEnvironmentVariable("BATON_SHOTS");
         var problems = new List<string>();
         var pseudoProblems = new List<string>();
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        // On the one STA thread that owns the process's Application (see UiApplication).
+        UiApplication.Run(() =>
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             try
             {
-                // The app's resources as App.xaml merges them. Relative addresses (the windows' "app.ico") belong to the app's
-                // assembly, not to the test host: the resource assembly can be set only once, so it is set directly.
-                typeof(Application).GetField("_resourceAssembly", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
-                    .SetValue(null, typeof(Baton.App.App).Assembly);
-                var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                // The app's resources as App.xaml merges them.
+                var app = Application.Current;
                 app.Resources.MergedDictionaries.Clear();
                 foreach (var name in new[] { "Light", "Controls" })
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Baton;component/Themes/{name}.xaml") });
@@ -86,14 +82,10 @@ public sealed class WindowGalleryTests : IDisposable
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
             finally
             {
                 Localizer.Apply("it");
-                // The application outlives this thread: its brushes, styles and Fluent theme belong to it and would break
+                // The application outlives this test: its brushes, styles and Fluent theme belong to it and would break
                 // the windows of the other tests, made on other threads. They go back to WPF's defaults.
                 if (Application.Current is { } app)
                 {
@@ -102,11 +94,6 @@ public sealed class WindowGalleryTests : IDisposable
                 }
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (failure is not null)
-            throw new Xunit.Sdk.XunitException(failure.ToString());
         if (shots is not null)
             File.WriteAllLines(Path.Combine(shots, "cut-texts.txt"), problems.Concat(pseudoProblems.Select(p => "pseudo " + p)));
         Assert.True(problems.Count == 0, "cut texts:\n" + string.Join("\n", problems));

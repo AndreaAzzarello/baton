@@ -37,6 +37,10 @@ quelle dei commit.
   non finiva, senza dirlo e senza che nessuno cedesse una connessione. Ora il terzo (nuovo o ripreso) aspetta il suo turno nel budget
   delle connessioni: la riga dice «In attesa di una connessione libera», chi ne ha più della sua parte ne cede una al momento utile e il
   nuovo download parte. Trovato con la prova reale dell'app isolata del Passo 4.
+- **Colonna Stato della lista: i testi lunghi non sono più tagliati di netto.** «In attesa di una connessione libera», «Completato · verifica…»
+  e simili finiscono con i puntini di sospensione e il suggerimento (tooltip) della cella li mostra per intero, con la nota della riga se c'è;
+  vale anche per chi ha già salvato la larghezza delle colonne. Larghezze predefinite ritoccate (Stato, Tempo rimasto, Dimensione, Avanzamento,
+  Aggiunto) perché «Connessione…» e l'intestazione «Tempo rimasto» non siano più tagliate di 2 px alla finestra predefinita.
 
 ## [1.4.2] — 2026-11-17
 

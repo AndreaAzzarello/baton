@@ -236,8 +236,8 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="{l:Loc ColumnSize}" SortMemberPath="SizeSort" Binding="{Binding SizeText}" Width="112" />
-                        <DataGridTemplateColumn Header="{l:Loc ColumnProgress}" SortMemberPath="Progress" Width="140">
+                        <DataGridTextColumn Header="{l:Loc ColumnSize}" SortMemberPath="SizeSort" Binding="{Binding SizeText}" Width="118" />
+                        <DataGridTemplateColumn Header="{l:Loc ColumnProgress}" SortMemberPath="Progress" Width="134">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Grid>
@@ -251,12 +251,21 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="{l:Loc ColumnSpeed}" SortMemberPath="Speed" Binding="{Binding SpeedText}" Width="96" />
-                        <DataGridTextColumn Header="{l:Loc ColumnRemaining}" SortMemberPath="RemainingSort" Binding="{Binding EtaText}" Width="128" />
+                        <DataGridTextColumn Header="{l:Loc ColumnRemaining}" SortMemberPath="RemainingSort" Binding="{Binding EtaText}" Width="134" />
                         <DataGridTextColumn Header="{l:Loc ColumnConnections}" SortMemberPath="Connections" Binding="{Binding ConnectionsText}" Width="78" />
-                        <DataGridTextColumn Header="{l:Loc ColumnStatus}" SortMemberPath="StatusSort" Binding="{Binding StatusText}" Width="115" />
+                        <DataGridTextColumn Header="{l:Loc ColumnStatus}" SortMemberPath="StatusSort" Binding="{Binding StatusText}" Width="125">
+                            <!-- The long texts of rare states ("Waiting for a free connection") do not fit a column the grid squeezes: they end in an
+                                 ellipsis and the tooltip says them whole (a width saved by the user wins over this default, so the ellipsis stays). -->
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    <Setter Property="ToolTip" Value="{Binding StatusToolTip}" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Header="{l:Loc ColumnCategory}" SortMemberPath="CategoryName" Binding="{Binding CategoryName}" Width="110" />
                         <DataGridTextColumn Header="{l:Loc ColumnQueue}" SortMemberPath="QueueName" Binding="{Binding QueueName}" Width="130" Visibility="Collapsed" />
-                        <DataGridTextColumn Header="{l:Loc ColumnAdded}" SortMemberPath="AddedUtc" Binding="{Binding AddedText}" Width="165" MinWidth="150" />
+                        <DataGridTextColumn Header="{l:Loc ColumnAdded}" SortMemberPath="AddedUtc" Binding="{Binding AddedText}" Width="150" MinWidth="150" />
                         <DataGridTextColumn Header="{l:Loc ColumnCompleted}" SortMemberPath="CompletedUtc" Binding="{Binding CompletedText}" Width="165" MinWidth="150" Visibility="Collapsed" />
                         <DataGridTextColumn Header="{l:Loc ColumnFolder}" SortMemberPath="Directory" Binding="{Binding Directory}" Width="200" Visibility="Collapsed" />
                     </DataGrid.Columns>
