@@ -158,9 +158,14 @@ public sealed class ReleaseToolsTests : IAsyncLifetime
         return Directory.GetFiles(Path.Combine(_dir, "assets")).Select(Path.GetFileName).ToArray()!;
     }
 
-    private string AssetsJson(string name, IEnumerable<string> names, bool wrapped = true)
+    /// <summary>The release JSON of the API: the names, in the order given, each with the "sha256:" digest of the file of the same name in assets (or the one given).</summary>
+    private string AssetsJson(string name, IEnumerable<string> names, bool wrapped = true, Func<string, string?>? digestOf = null)
     {
-        var assets = names.Select(n => new { name = n });
+        var assets = names.Select(n => new Dictionary<string, string?>
+        {
+            ["name"] = n,
+            ["digest"] = digestOf is null ? "sha256:" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(_dir, "assets", n)))) : digestOf(n),
+        }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
         return Make(name, wrapped ? JsonSerializer.Serialize(new { tag_name = "v1.5.0", assets }) : JsonSerializer.Serialize(assets));
     }
 
@@ -180,29 +185,47 @@ public sealed class ReleaseToolsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ReleaseAssets_Check_RefusesALiteBuildOrAnInstallerListedBeforeBatonExe()
+    public async Task ReleaseAssets_Check_ComparesNamesAndDigests_NotTheOrder()
     {
         var files = AssetFiles();
         var dir = Path.Combine(_dir, "assets");
-        // The right order, as an object and as the list of the releases API.
-        var good = files.OrderBy(n => n == "Baton.exe" ? 0 : 1).ThenBy(n => n, StringComparer.Ordinal).ToArray();
+        // The API lists assets by name, not in the order they were uploaded: the order is not checked, so the list as the API gives it passes
+        // (here the lite build and the installer come before Baton.exe), as an object and as the list of the releases API.
+        var byName = files.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.True(Array.IndexOf(byName, "Baton-lite-net10.exe") < Array.IndexOf(byName, "Baton.exe"));
         foreach (var wrapped in new[] { true, false })
         {
-            var (ok, output) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check", AssetsJson("good" + wrapped + ".json", good, wrapped));
+            var (ok, output) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check", AssetsJson("good" + wrapped + ".json", byName, wrapped));
             Assert.True(ok == 0, output);
         }
-        foreach (var early in new[] { "Baton-lite-net10.exe", "Baton-Setup-1.5.0.exe", "batonctl.exe" })
-        {
-            var bad = good.Where(n => n != early).Prepend(early).ToArray();
-            var (exit, output) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check", AssetsJson("bad-" + early + ".json", bad));
-            Assert.NotEqual(0, exit);
-            Assert.Contains("first .exe asset is '" + early + "'", output);
-        }
-        var (exit2, output2) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check",
-            AssetsJson("missing.json", good.Where(n => n != "batonctl.exe").Append("extra.exe")));
-        Assert.NotEqual(0, exit2);
+
+        var (exit, output2) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check",
+            AssetsJson("missing.json", files.Where(n => n != "batonctl.exe").Append("extra.exe"), digestOf: _ => "sha256:" + new string('a', 64)));
+        Assert.NotEqual(0, exit);
         Assert.Contains("missing: batonctl.exe", output2);
         Assert.Contains("unexpected: extra.exe", output2);
+
+        // Baton.exe with its .sha256 and .sig must be in the folder to be released at all.
+        File.Delete(Path.Combine(dir, "Baton.exe.sig"));
+        var (exit3, output3) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check", AssetsJson("nosig.json", files.Where(n => n != "Baton.exe.sig")));
+        Assert.NotEqual(0, exit3);
+        Assert.Contains("not in -Dir: Baton.exe.sig", output3);
+    }
+
+    [Fact]
+    public async Task ReleaseAssets_Check_RefusesADigestThatIsNotTheSignedFile_OrNoDigestAtAll()
+    {
+        var files = AssetFiles();
+        var dir = Path.Combine(_dir, "assets");
+        var (wrong, outputWrong) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check",
+            AssetsJson("wrong.json", files, digestOf: n => n == "batonctl.exe" ? "sha256:" + new string('0', 64) : "sha256:" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(dir, n))))));
+        Assert.NotEqual(0, wrong);
+        Assert.Contains("digest differs from the local file: batonctl.exe", outputWrong);
+
+        var (none, outputNone) = await ScriptAsync("release-assets.ps1", "-Dir", dir, "-Check",
+            AssetsJson("nodigest.json", files, digestOf: n => n == "Baton.exe" ? null : "sha256:" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(dir, n))))));
+        Assert.NotEqual(0, none);
+        Assert.Contains("no sha256 digest reported for: Baton.exe", outputNone);
     }
 
     // ---- the manifest ----

@@ -81,15 +81,18 @@ Rules that keep the builds apart (the signature covers the file name, and old ve
 - The manifest `latest.json` (for an update address that is not GitHub) is written by `tools\make-feed.ps1` from the signed files:
   the top level is the full build, as every version since 1.1 reads it; the lite build is `variants.lite`. `sign-release.ps1 -Url` is for
   `Baton.exe` only.
-- **Upload order.** Versions 1.1 and older take the *first* `.exe` asset of a release (and 1.2 to 1.4.2 do when `Baton.exe` is missing), and
-  the lite build, the installer and `batonctl.exe` are all `.exe` files with a valid signature of their own. So `Baton.exe` (with its
-  `.sha256` and `.sig`) goes up first and alone: create the release as a **draft** with those three files, then add the others one at a
-  time, in the order `tools\release-assets.ps1 -Dir <folder>` prints. Never re-upload an `.exe` over an existing asset (`--clobber`): it
-  moves to the end of the list, so delete it and start the sequence again.
-- **Check.** `tools\release-assets.ps1 -Dir <folder> -Check <assets.json>` fails unless the first `.exe` is `Baton.exe`, every file is there
-  and nothing else is. A draft is not returned by `releases/tags/<tag>`: read it by id (`gh api repos/AndreaAzzarello/baton/releases/<id>`,
-  the id from `gh release view <tag> --json databaseId`). Check again after publishing, from `releases/latest` (the address the app reads).
-  Every `gh` command is run by the maintainer, never by CI.
+- **Upload order and what a client sees.** `Baton.exe` (with its `.sha256` and `.sig`) goes up first and alone (a draft with those three
+  files), then the others one at a time, in the order `toolselease-assets.ps1 -Dir <folder>` prints; never re-upload an `.exe` over an
+  existing asset (`--clobber`): delete it and upload it again. But GitHub's API lists the assets **by name**, not in the order they were
+  uploaded (checked on the draft of 1.5.0 and on the published 1.4.2), so the upload order does not decide what a client reads.
+  **Known limit:** version 1.1 and older take the *first* `.exe` of that list: with the names of 1.5.0 that is `Baton-lite-net10.exe`
+  (it was `Baton-Setup-1.4.2.exe` already for 1.4.2). Versions 1.2 and later choose by exact name (`Baton.exe`, or `Baton-lite-net<N>.exe`
+  for a lite build), wherever it is in the list; a 1.1 that takes the lite build installs it only if the PC has the .NET 10 Desktop Runtime.
+- **Check.** `toolselease-assets.ps1 -Dir <folder> -Check <assets.json>` fails unless every file of the folder is an asset of the release and
+  nothing else is (exact names), `Baton.exe` with its `.sha256` and `.sig` are there, and the `digest` (sha256) the API reports for each
+  asset is the hash of the signed file in the folder. A draft is not returned by `releases/tags/<tag>`: read it by id
+  (`gh api repos/AndreaAzzarello/baton/releases/<id>`, the id from `gh release view <tag> --json databaseId`). Check again after publishing,
+  from `releases/latest` (the address the app reads). Every `gh` command is run by the maintainer, never by CI.
 
 **A known limit of older versions.** Versions 1.1 to 1.4.2 read the program's name from a manifest's address and accept any file the release signed under that name, so with a custom update address (not GitHub's) someone who controls it can offer them another signed file of the release (the installer, `batonctl.exe`, the lite build) as `Baton.exe`; only genuine, signed code, and an app that does not start is rolled back. Nothing can be done for the versions already out. For GitHub releases `release-assets.ps1 -Check` (first `.exe` is `Baton.exe`) is what keeps them safe, so it is a required step before publishing; in a manifest, never put a file other than `Baton.exe` at the top level. A signature format that carries the file's role (a statement "2") would close it for future versions.
 

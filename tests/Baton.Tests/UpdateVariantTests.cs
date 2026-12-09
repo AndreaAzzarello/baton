@@ -374,8 +374,9 @@ public sealed class UpdateVariantTests : IAsyncLifetime
     [Fact]
     public async Task Version11_TakesTheFirstExe_SoTheOrderOfTheAssetsDecidesWhichBuildItGets()
     {
-        // This is why Baton.exe is uploaded first: 1.1 takes the first .exe of a release without DownloadManager.exe, and a
-        // lite build listed before it would be installed there (it is signed under its own name, so the signature passes).
+        // 1.1 takes the first .exe of a release without DownloadManager.exe, and a lite build listed before it is installed there (it is signed
+        // under its own name, so the signature passes). GitHub's API lists the assets by name, so for 1.5.0 the lite build IS first: a known
+        // limit of 1.1 (docs/SIGNING.md); 1.2 and later choose by exact name. The order of the upload does not change it.
         var wrong = (await Legacy.UpdateChecker110.CheckAsync(_http, BothReleases("v11-lite-first.json", liteFirst: true), Current, default, Keys))!;
         Assert.Equal("Baton-lite-net10.exe", wrong.Name);
         var right = (await Legacy.UpdateChecker110.CheckAsync(_http, BothReleases("v11-full-first.json", liteFirst: false), Current, default, Keys))!;
