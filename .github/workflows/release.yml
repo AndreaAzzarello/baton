@@ -66,7 +66,8 @@ jobs:
         run: |
           # The name comes from the build itself (BatonFlavor=lite): Baton-lite-net<major>.exe. The program is called Baton.exe on disk,
           # but in a release (and in a signature) it is never called that: versions already out there would install it as the full build.
-          $asset = (dotnet msbuild src\Baton.App -p:BatonFlavor=lite -getProperty:BatonUpdateAsset | ConvertFrom-Json).Properties.BatonUpdateAsset
+          # One property: MSBuild prints the bare value (JSON only comes with two or more).
+          $asset = (dotnet msbuild src\Baton.App -p:BatonFlavor=lite -getProperty:BatonUpdateAsset | Out-String).Trim()
           if ($asset -notmatch '^Baton-lite-net([1-9][0-9]?)\.exe$') { throw "unexpected name for the lite build: $asset" }
           $major = $Matches[1]
           dotnet publish src\Baton.App -c Release -r win-x64 -p:BatonFlavor=lite -p:ContinuousIntegrationBuild=true -o out\lite-build
