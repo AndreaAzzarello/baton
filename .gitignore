@@ -487,6 +487,7 @@ dist/
 # Claude Code: local state of the hooks and personal settings
 .claude/state/
 .claude/settings.local.json
+.claude/settings.json.bak-*
 
 # Graphify: local code graph and caches
 graphify-out/
