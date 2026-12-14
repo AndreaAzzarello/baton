@@ -29,7 +29,7 @@ $setupSha = (Get-FileHash $Setup -Algorithm SHA256).Hash
 $zipSha = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $id = 'AndreaAzzarello.Baton'
 $productCode = '{27469723-AE14-4420-B2B4-189B8BE709AB}_is1'
-$schema = '1.12.0'
+$schema = '1.28.0'
 $header = "# Created with tools\make-manifests.ps1`n"
 
 $dir = Join-Path $Out "winget\manifests\a\AndreaAzzarello\Baton\$version"
@@ -85,6 +85,7 @@ PackageName: Baton
 PackageUrl: https://github.com/AndreaAzzarello/baton
 License: MIT
 LicenseUrl: https://github.com/AndreaAzzarello/baton/blob/main/LICENSE
+PrivacyUrl: https://github.com/AndreaAzzarello/baton/blob/main/PRIVACY.md
 Copyright: Copyright (c) 2026 Andrea Azzarello
 ShortDescription: A fast segmented download manager for Windows, with browser extensions for Chromium and Firefox.
 Description: |-

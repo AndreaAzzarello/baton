@@ -117,10 +117,11 @@ public sealed class PackagesTests : IDisposable
         foreach (var (name, type) in files)
         {
             var text = File.ReadAllText(Path.Combine(folder, name));
-            Assert.Contains($"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{type}.1.12.0.schema.json", text);
-            Assert.Contains("ManifestVersion: 1.12.0", text);
+            Assert.Contains($"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{type}.1.28.0.schema.json", text);
+            Assert.Contains("ManifestVersion: 1.28.0", text);
             Assert.DoesNotContain("\r", text);
         }
+        Assert.Contains("PrivacyUrl: https://github.com/AndreaAzzarello/baton/blob/main/PRIVACY.md", File.ReadAllText(Path.Combine(folder, "AndreaAzzarello.Baton.locale.en-US.yaml")));
         var installer = File.ReadAllText(Path.Combine(folder, "AndreaAzzarello.Baton.installer.yaml"));
         Assert.Contains("InstallerUrl: https://github.com/AndreaAzzarello/baton/releases/download/v9.8.7/Baton-Setup-9.8.7.exe", installer);
         Assert.Contains("InstallerSha256: " + Convert.ToHexString(SHA256.HashData("setup"u8)), installer);
