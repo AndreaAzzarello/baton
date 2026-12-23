@@ -35,6 +35,7 @@ public sealed class DownloadJob : IDownloadJob
     private int _connections;
     private SegmentScheduler? _scheduler;
     private FileStream? _file;
+    private bool _rangeRefused; // a range request was answered with something else: the partial data does not match
 
     public DownloadJob(
         DownloadRecord record,
@@ -84,8 +85,9 @@ public sealed class DownloadJob : IDownloadJob
             }
             catch (ResourceChangedException) when (attempt == 0)
             {
-                // The file on the server changed since the partial data was written: start over once.
-                DiscardPartialData();
+                // The file on the server changed since the partial data was written: start over once, after asking again what the
+                // server has now (only that answer tells whether the data may be thrown away).
+                _rangeRefused = true;
             }
         }
     }
@@ -176,8 +178,13 @@ public sealed class DownloadJob : IDownloadJob
 
     private async Task RunAfterProbeAsync(ProbeResult probe, CancellationToken ct)
     {
-        if (!CanResume(probe))
+        if (_rangeRefused || !CanResume(probe))
+        {
+            if (MustKeepPartialData(probe))
+                throw new DownloadFailedException(Strings.ErrorFileChangedKept);
             DiscardPartialData();
+            _rangeRefused = false;
+        }
 
         Record.TotalSize = probe.TotalSize;
         Record.SupportsRanges = probe.SupportsRanges;
@@ -274,6 +281,16 @@ public sealed class DownloadJob : IDownloadJob
             return Record.LastModified == probe.LastModified;
         return true;
     }
+
+    /// <summary>
+    /// Bytes on disk are not thrown away when a web page answers where the file was (a link that expired), nor by an attempt nobody
+    /// asked for by hand. A server without ranges has nothing to resume from: its attempts start over as before.
+    /// </summary>
+    private bool MustKeepPartialData(ProbeResult probe) =>
+        Record.Segments.Any(s => s.Written > 0)
+        && ((Record.Failures > 0 && Record.SupportsRanges) || (IsPage(probe.ContentType) && !IsPage(Record.ContentType)));
+
+    private static bool IsPage(string? contentType) => string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase);
 
     private void DiscardPartialData()
     {
