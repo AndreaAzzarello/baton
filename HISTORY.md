@@ -2,6 +2,9 @@
 
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-23
+- Downloads that stop with "!", step 1: a connection refused with 403, 404 or 410 while others work leaves instead of stopping the whole download; the refusal comes out when it is the last one. 503 and 429 already behaved so (a test keeps it).
+
 ## 2026-12-14
 - `PRIVACY.md` made exact for 1.5.0 (the moderator of the winget PR asked for a stable policy; the `v1.3.2` tag has none). Checked against the code: a silent uninstall keeps the data without asking (`installer/Baton.iss`), the antivirus scan is off by default, the update check can also fetch the extension when the copy next to the app is old, GitHub sees the IP address and the User-Agent. Added: everything the database keeps (rules and their log, removed-download history with file name, path, size and ETag, logins, certificates, grabber projects), what the extension watches, the opt-in features (clipboard, local API, MCP) and the Zone.Identifier mark. Text only, `src/` unchanged since `v1.5.0`.
 - `tools/make-manifests.ps1`: winget schema 1.12.0 to 1.28.0 and `PrivacyUrl` (the `blob/main/PRIVACY.md` page) in the default locale manifest; `PackagesTests` pins both.

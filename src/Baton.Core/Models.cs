@@ -419,7 +419,11 @@ public enum AppTheme
     Dark,
 }
 
-public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>403, 404 or 410: the server refuses this address (an expired link, or one connection too many).</summary>
+    public int? LinkRefused { get; init; }
+}
 
 /// <summary>The remote file no longer matches the partial data on disk.</summary>
 public sealed class ResourceChangedException(string message) : Exception(message);

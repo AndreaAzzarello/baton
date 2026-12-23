@@ -121,6 +121,9 @@ internal static class HttpErrors
         var message = MessageOf(status);
         return IsTransient(status)
             ? new HttpRequestException(message, null, status)
-            : new DownloadFailedException(message);
+            : new DownloadFailedException(message)
+            {
+                LinkRefused = status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Gone ? (int)status : null,
+            };
     }
 }

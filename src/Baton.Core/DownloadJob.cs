@@ -375,6 +375,12 @@ public sealed class DownloadJob : IDownloadJob
                     await slot.AcquireAsync(ct);
                 }
             }
+            catch (DownloadFailedException ex) when (ex.LinkRefused is not null && Volatile.Read(ref _connections) > 1)
+            {
+                // Refused while other connections work (a cap on connections, or a link that expired for new requests): this one
+                // leaves and they go on. The refusal comes out when the one asking is the only one left.
+                throw new RetireConnectionException();
+            }
             catch (Exception ex) when ((IsTransient(ex) || IsExtraLoginRefused(ex)) && !ct.IsCancellationRequested)
             {
                 if (_scheduler.PositionOf(segment) > before)
