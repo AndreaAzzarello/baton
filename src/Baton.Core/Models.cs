@@ -184,6 +184,12 @@ public sealed class EngineOptions
     /// <summary>A Retry-After up to this long is waited in place; a longer one sends the download back to the queue until then.</summary>
     public TimeSpan MaxRetryAfterWait { get; set; } = TimeSpan.FromSeconds(120);
 
+    /// <summary>A download that stops for a passing reason is tried again after this long, then twice as long, up to 20 times this.</summary>
+    public TimeSpan AutoRetryBaseDelay { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Automatic attempts in a row without one new byte before the download is left as failed.</summary>
+    public int AutoRetryLimit { get; set; } = 10;
+
     /// <summary>After a cut in the middle of a body (network error, not HTTP) a connection that delivered at least this much reconnects after about this delay.</summary>
     public TimeSpan QuickReconnectDelay { get; set; } = TimeSpan.FromMilliseconds(100);
     public long QuickReconnectMinBytes { get; set; } = 256 * 1024;

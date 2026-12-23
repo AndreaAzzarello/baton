@@ -509,7 +509,7 @@ public sealed class DownloadJob : IDownloadJob
     public static TimeSpan BackoffDelay(TimeSpan baseDelay, int failures, Random random) =>
         baseDelay * Math.Pow(2, Math.Min(failures - 1, 5)) * (0.8 + 0.4 * random.NextDouble());
 
-    private static bool IsTransient(Exception ex) =>
+    internal static bool IsTransient(Exception ex) =>
         // Cancellation not requested by the caller means an internal timeout (e.g. connect timeout).
         (ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException or ServerBusyException)
         && !StorageErrors.IsPermanent(ex); // a full disk or a folder that cannot be written is not fixed by retrying

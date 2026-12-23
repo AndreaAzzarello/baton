@@ -159,7 +159,7 @@ public sealed class UrlGuard
         {
             addresses = addresses.Where(a => !IsPrivate(a)).ToArray();
             if (addresses.Length == 0)
-                throw new HttpRequestException(Strings.MediaErrorPrivate);
+                throw new HttpRequestException(Strings.MediaErrorPrivate, new DownloadFailedException(Strings.MediaErrorPrivate));
         }
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try

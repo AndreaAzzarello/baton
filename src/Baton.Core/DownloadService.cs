@@ -26,7 +26,14 @@ public sealed partial class DownloadService : IAsyncDisposable
         public DownloadStatus StopStatus { get; set; } = DownloadStatus.Paused;
         public Task Task { get; set; } = Task.CompletedTask;
         public long CountedBytes { get; set; }
+        public long StartBytes { get; } = job.BytesDownloaded;
     }
+
+    /// <summary>
+    /// Manual downloads waiting for an automatic attempt: <see cref="Tick"/> starts them, whether their queue runs or not. Kept in
+    /// memory: after a restart of the app they wait in their queue like the others.
+    /// </summary>
+    private readonly HashSet<long> _manualRetries = [];
 
     private readonly object _lock = new();
     private readonly DownloadStore _store;
@@ -1369,6 +1376,7 @@ public sealed partial class DownloadService : IAsyncDisposable
                 active.Cts.Cancel();
             }
 
+            StartManualRetry(now);
             Pump();
             finished.AddRange(CollectFinished());
             queuesChanged |= finished.Count > 0;
@@ -1379,6 +1387,18 @@ public sealed partial class DownloadService : IAsyncDisposable
             QueueFinished?.Invoke(queue);
         if (cleared.Count > 0)
             CompletedCleared?.Invoke(cleared);
+    }
+
+    /// <summary>One per tick (a second), within the total limit: many that failed together do not all come back at once.</summary>
+    private void StartManualRetry(DateTime now)
+    {
+        if (_pumpSuspended || _active.Count >= _settings.MaxConcurrentDownloads)
+            return;
+        var next = _items.Where(i => _manualRetries.Contains(i.Id) && i.Status == DownloadStatus.Queued && (i.RetryAtUtc is not { } retry || retry <= now))
+            .OrderBy(i => i.RetryAtUtc)
+            .FirstOrDefault();
+        if (next is not null)
+            StartLocked(next, fromQueue: false);
     }
 
     /// <summary>
@@ -1553,6 +1573,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             {
                 waiting.Status = DownloadStatus.Paused;
                 waiting.RetryAtUtc = null;
+                _manualRetries.Remove(id);
                 _store.Update(waiting);
             }
         }
@@ -1567,6 +1588,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         record.Status = DownloadStatus.Downloading;
         record.Error = null;
         record.RetryAtUtc = null;
+        _manualRetries.Remove(record.Id);
         _store.Update(record);
         if (fromQueue && record.QueueId is { } queueId)
             _runStarted.Add(queueId);
@@ -1604,6 +1626,8 @@ public sealed partial class DownloadService : IAsyncDisposable
         LoginRequest? login = null;
         DuplicateMatch? duplicate = null;
         TimeSpan? retryLater = null;
+        var passing = false; // a failure that waiting can fix: network, timeout, a busy or failing server
+        TimeSpan? asked = null;
         try
         {
             await active.Job.RunAsync(active.Cts.Token);
@@ -1646,6 +1670,9 @@ public sealed partial class DownloadService : IAsyncDisposable
             final = DownloadStatus.Failed;
             // A full disk, a folder that cannot be written or a path too long is said in words; the data on disk is kept.
             error = StorageErrors.Describe(ex, StorageErrors.IsPermanent(ex) ? active.Job.Record.Directory : null);
+            var cause = ex is DownloadFailedException { InnerException: { } inner } ? inner : ex;
+            passing = IsPassing(cause);
+            asked = (cause as Net.HttpBusyException)?.RetryAfter;
         }
         Log.Info("download", $"{active.Job.Record.Id} {final} {Log.Url(active.Job.Record.Url)}{(error is null ? "" : " - " + error)}");
 
@@ -1682,14 +1709,21 @@ public sealed partial class DownloadService : IAsyncDisposable
                 {
                     record.Failures++;
                     record.RetryAtUtc = now + (later > RetryAfterHeader.Limit ? RetryAfterHeader.Limit : later);
+                    if (!active.FromQueue)
+                        _manualRetries.Add(record.Id);
                 }
-                else if (final == DownloadStatus.Failed && active.FromQueue && queue is not null && record.Failures < queue.RetryCount)
+                else if (final == DownloadStatus.Failed && active.FromQueue && queue is { RetryCount: > 0 })
                 {
-                    // The queue tries again later instead of giving up.
-                    record.Failures++;
-                    record.Status = DownloadStatus.Queued;
-                    record.RetryAtUtc = now.AddSeconds(queue.RetryDelaySeconds);
+                    // The queue's own setting: it tries again later instead of giving up.
+                    if (record.Failures < queue.RetryCount)
+                    {
+                        record.Failures++;
+                        record.Status = DownloadStatus.Queued;
+                        record.RetryAtUtc = now.AddSeconds(queue.RetryDelaySeconds);
+                    }
                 }
+                else if (final == DownloadStatus.Failed && passing)
+                    ScheduleRetryLocked(record, active, asked, now);
                 _store.Update(record);
             }
             Pump();
@@ -1725,6 +1759,43 @@ public sealed partial class DownloadService : IAsyncDisposable
             QueuesChanged?.Invoke();
         foreach (var queue in finished)
             QueueFinished?.Invoke(queue);
+    }
+
+    /// <summary>
+    /// What waiting can fix. Not a refusal of Baton's own inside the error (an address that is not allowed), and not an error of the
+    /// file system, which carries a Windows code (0x8007....) where a network error does not.
+    /// </summary>
+    private static bool IsPassing(Exception cause)
+    {
+        for (var inner = cause; inner is not null; inner = inner.InnerException)
+            if (inner is DownloadFailedException || (inner is IOException && (inner.HResult & 0xFFFF0000) == 0x80070000))
+                return false;
+        return DownloadJob.IsTransient(cause);
+    }
+
+    /// <summary>
+    /// The download goes back to waiting: 30 s, 1, 2, 4, 8 minutes, then 10, each +-20 % so that downloads that failed together do not
+    /// come back together. An attempt that brought new bytes starts the count again. A file whose server has no ranges would only start
+    /// over and lose what it has, so it is left as failed.
+    /// </summary>
+    private void ScheduleRetryLocked(DownloadRecord record, ActiveJob active, TimeSpan? asked, DateTime now)
+    {
+        if (record.Media is null && !record.SupportsRanges && record.Segments.Any(s => s.Written > 0))
+            return;
+        var failures = active.Job.BytesDownloaded > active.StartBytes ? 1 : record.Failures + 1;
+        if (failures > _engineTemplate.AutoRetryLimit)
+            return;
+        var first = _engineTemplate.AutoRetryBaseDelay;
+        var nominal = TimeSpan.FromTicks(Math.Min(first.Ticks * (1L << Math.Min(failures - 1, 5)), first.Ticks * 20));
+        var delay = DownloadJob.BackoffDelay(nominal, 1, _engineTemplate.RetryRandom ?? Random.Shared);
+        if (asked > delay)
+            delay = asked.Value;
+        record.Failures = failures;
+        record.Status = DownloadStatus.Queued;
+        record.RetryAtUtc = now + delay;
+        if (!active.FromQueue)
+            _manualRetries.Add(record.Id);
+        Log.Info("download", $"{record.Id} attempt {failures}/{_engineTemplate.AutoRetryLimit} in {delay.TotalSeconds:0} s {Log.Url(record.Url)}");
     }
 
     /// <summary>
@@ -2026,7 +2097,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             {
                 var next = _items
                     .Where(i => i.QueueId == queue.Id && i.Status == DownloadStatus.Queued && !_active.ContainsKey(i.Id)
-                                && (i.RetryAtUtc is not { } retry || retry <= now))
+                                && !_manualRetries.Contains(i.Id) && (i.RetryAtUtc is not { } retry || retry <= now))
                     .OrderBy(i => i.SortOrder)
                     .FirstOrDefault();
                 if (next is null)
