@@ -23,7 +23,10 @@ namespace Baton.Bench;
 /// The benchmark's local server. One process serves every scenario: the scenario is in the query of the address, so a runner picks it per
 /// download. Listens on 127.0.0.1 only, HTTP/1.1 only (the comparison is about connections, not protocols).
 ///   GET /f/{name}?size=BYTES[&amp;seed=N&amp;conn=BPS&amp;total=BPS&amp;rtt=MS&amp;ranges=0|1&amp;maxconn=N&amp;retry=S&amp;cutmean=BYTES&amp;p503=0..1
-///                   &amp;stallp=0..1&amp;stallms=MS&amp;ramp=MS&amp;penalty=N&amp;redirect=N&amp;auth=user:pass&amp;group=NAME]
+///                   &amp;stallp=0..1&amp;stallms=MS&amp;ramp=MS&amp;penalty=N&amp;redirect=N&amp;auth=user:pass&amp;group=NAME
+///                   &amp;stallat=BYTES&amp;cutat=BYTES&amp;deny403after=S&amp;etagafter=S]
+///     Faults without chance: every answer goes silent after stallat bytes (never closed by the server) or is cut after cutat bytes;
+///     from S seconds after the group's first request every request gets 403, or the file gets another ETag.
 ///   GET /sha?size=BYTES[&amp;seed=N]   SHA-256 of the stream, cached      GET /log?group=NAME   one record per request (JSON)
 ///   GET /reset?group=NAME        clears the log and the counters         GET /ping
 /// The content is a counter-based pseudo-random stream: any range of it is computed on demand, so a 1 GB file costs no memory or disk.
@@ -130,6 +133,18 @@ internal sealed class Group(string name)
     public int Requests;
     private readonly Lock _lock = new();
     private double _next = -1;
+    private double _first = -1;
+
+    /// <summary>Seconds since the group's first request.</summary>
+    public double Age()
+    {
+        lock (_lock)
+        {
+            if (_first < 0)
+                _first = Pacing.Now();
+            return Pacing.Now() - _first;
+        }
+    }
     private readonly ConcurrentDictionary<(long Start, bool Probe), int> _attempts = new();
 
     /// <summary>How many requests asked for this first byte before this one (0 for the first): a retry of the same bytes is another draw.</summary>
@@ -155,7 +170,7 @@ internal sealed class Group(string name)
         _attempts.Clear();
         Requests = 0;
         lock (_lock)
-            _next = -1;
+            _next = _first = -1;
     }
 }
 
@@ -282,6 +297,14 @@ internal sealed class Bench
         // byte was asked for before; a one-byte probe has its own series.
         var (start, probe) = RequestedStart(ctx, size);
         var random = FaultRandom((ulong)Long(q, "fseed", (long)seed), start, group.NextAttempt(start, probe), probe);
+        var age = group.Age();
+        if (Double(q, "deny403after") is > 0 and var deny && age >= deny)
+        {
+            ctx.Response.StatusCode = 403;
+            record.Status = 403;
+            record.From = start;
+            return;
+        }
 
         var maxConn = (int)Long(q, "maxconn");
         if (maxConn > 0 && inFlight > maxConn)
@@ -325,7 +348,8 @@ internal sealed class Bench
         if (rtt > 0)
             await Task.Delay(TimeSpan.FromMilliseconds(rtt), ctx.RequestAborted);
 
-        var etag = $"\"b{seed:x}-{size:x}\"";
+        var changed = Double(q, "etagafter") is > 0 and var after && age >= after;
+        var etag = $"\"b{seed:x}-{size:x}{(changed ? "-2" : "")}\"";
         var from = 0L;
         var to = size - 1;
         var supportsRanges = Long(q, "ranges", 1) != 0;
@@ -374,7 +398,9 @@ internal sealed class Bench
         // penalty=N: a server (or a CDN) that slows the whole client down when it has more than N requests open: the total is halved.
         var penalty = Long(q, "penalty");
         var cutMean = Long(q, "cutmean");
-        var cutAt = cutMean > 0 ? (long)(cutMean * (0.5 + random.NextDouble())) : -1;
+        var exactCut = Long(q, "cutat");
+        var cutAt = exactCut > 0 ? exactCut : cutMean > 0 ? (long)(cutMean * (0.5 + random.NextDouble())) : -1;
+        var stallAt = Long(q, "stallat");
         var stallP = Double(q, "stallp");
         var stallMs = Long(q, "stallms");
         var chunk = connRate > 0 || totalRate > 0 ? 16 * 1024 : 64 * 1024;
@@ -384,7 +410,13 @@ internal sealed class Bench
             long sent = 0;
             while (sent < length)
             {
+                if (stallAt > 0 && sent >= stallAt)
+                    await Task.Delay(Timeout.Infinite, ctx.RequestAborted); // silent until the client gives up
                 var n = (int)Math.Min(chunk, length - sent);
+                if (stallAt > 0)
+                    n = (int)Math.Min(n, stallAt - sent);
+                if (exactCut > sent)
+                    n = (int)Math.Min(n, exactCut - sent);
                 var wait = Math.Max(clock?.Reserve(n) ?? 0, totalRate > 0 ? group.Reserve(n, penalty > 0 && group.InFlight > penalty ? totalRate / 2 : totalRate) : 0);
                 if (wait > 0.0005)
                     await Task.Delay(TimeSpan.FromSeconds(wait), ctx.RequestAborted);
@@ -561,6 +593,42 @@ internal static class SelfTest
                 with.StatusCode == HttpStatusCode.ServiceUnavailable && with.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(600) &&
                 without.StatusCode == HttpStatusCode.ServiceUnavailable && without.Headers.RetryAfter is null,
                 $"{(int)with.StatusCode} {with.Headers.RetryAfter?.Delta}, {(int)without.StatusCode} {without.Headers.RetryAfter?.Delta}");
+
+        // The faults without chance: the exact byte where an answer stops, and the change after a given time.
+        async Task<(long Bytes, bool Ended)> ReadAsync(string path)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            long got = 0;
+            try
+            {
+                using var response = await client.GetAsync(baseUrl + path, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+                await using var body = await response.Content.ReadAsStreamAsync(limit.Token);
+                var buffer = new byte[64 * 1024];
+                int read;
+                while ((read = await body.ReadAsync(buffer, limit.Token)) > 0)
+                    got += read;
+                return (got, true);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or HttpRequestException)
+            {
+                return (got, false);
+            }
+        }
+        var stalled = await ReadAsync("/f/s.bin?size=300000&stallat=100000&group=stall");
+        Check("stallat: silent after that byte", stalled is { Bytes: 100000, Ended: false }, $"{stalled.Bytes} {stalled.Ended}");
+        var cut = await ReadAsync("/f/s.bin?size=300000&cutat=100000&group=cutat");
+        Check("cutat: closed early at most at that byte", cut is { Bytes: <= 100000, Ended: false }, $"{cut.Bytes} {cut.Ended}");
+
+        const string late = "size=1000&deny403after=0.5&group=deny";
+        const string moved = "size=1000&etagafter=0.5&group=etag";
+        using var before = await client.GetAsync($"{baseUrl}/f/d.bin?{late}");
+        using var firstTag = await client.GetAsync($"{baseUrl}/f/e.bin?{moved}");
+        await Task.Delay(700);
+        using var afterwards = await client.GetAsync($"{baseUrl}/f/d.bin?{late}");
+        using var secondTag = await client.GetAsync($"{baseUrl}/f/e.bin?{moved}");
+        Check("deny403after: 403 from then on", before.StatusCode == HttpStatusCode.OK && afterwards.StatusCode == HttpStatusCode.Forbidden,
+            $"{(int)before.StatusCode}, {(int)afterwards.StatusCode}");
+        Check("etagafter: another ETag from then on", firstTag.Headers.ETag?.Tag != secondTag.Headers.ETag?.Tag, $"{firstTag.Headers.ETag}, {secondTag.Headers.ETag}");
 
         // Faults follow the bytes asked for, not the order: the same ranges asked in the opposite order, and with a one-byte probe
         // in front, get the same answers (a 503 or not, a cut at the same place).

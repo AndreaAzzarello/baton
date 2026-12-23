@@ -382,6 +382,7 @@ Running downloads are stopped and their partial data deleted. Files can be resto
   <data name="ErrorHashFormat" xml:space="preserve"><value>Hash not recognized: paste an MD5 (32 characters), a SHA-1 (40) or a SHA-256 (64), also with the "sha256:" prefix.</value></data>
   <data name="ErrorIncomplete" xml:space="preserve"><value>The download stopped before all data was received.</value></data>
   <data name="ErrorInvalidUrl" xml:space="preserve"><value>Enter a valid address: http://, https://, ftp://, ftps:// (implicit TLS) or ftpes:// (explicit TLS).</value></data>
+  <data name="ErrorLinkRefused" xml:space="preserve"><value>The link has probably expired: Properties &gt; Update address (error {0}).</value></data>
   <data name="ErrorMoveToCategory" xml:space="preserve"><value>Some files could not be moved: {0}</value></data>
   <data name="ErrorNewerDatabase" xml:space="preserve"><value>The database was created by a newer version of the app (schema {0}).</value></data>
   <data name="ErrorNoAnswer" xml:space="preserve"><value>The server did not answer within {0:0} s.</value></data>

@@ -1259,7 +1259,7 @@ public sealed partial class DownloadService : IAsyncDisposable
     /// <summary>
     /// Switches a download to a new address. With <paramref name="keepData"/> the bytes already on disk are kept
     /// (use it when <see cref="CheckNewUrlAsync"/> found the same file); otherwise the download starts again from zero.
-    /// A download that was running continues on the new address.
+    /// A download that was running continues on the new address, and so does a failed one whose data is kept.
     /// </summary>
     public async Task ChangeUrlAsync(long id, UrlCheck check, bool keepData)
     {
@@ -1278,6 +1278,8 @@ public sealed partial class DownloadService : IAsyncDisposable
             if (user is not null)
                 record.Context = (record.Context ?? new RequestContext(null, null, [])) with { Username = user, Password = password };
             record.Error = null;
+            record.Failures = 0;
+            var goOn = wasRunning || (keepData && record.Status == DownloadStatus.Failed);
             if (record.Status == DownloadStatus.Failed)
                 record.Status = DownloadStatus.Paused;
             if (keepData)
@@ -1296,7 +1298,7 @@ public sealed partial class DownloadService : IAsyncDisposable
                 record.LastModified = null;
             }
             _store.Update(record);
-            if (wasRunning)
+            if (goOn)
                 StartLocked(record, fromQueue: false);
         }
     }
@@ -1670,6 +1672,9 @@ public sealed partial class DownloadService : IAsyncDisposable
             final = DownloadStatus.Failed;
             // A full disk, a folder that cannot be written or a path too long is said in words; the data on disk is kept.
             error = StorageErrors.Describe(ex, StorageErrors.IsPermanent(ex) ? active.Job.Record.Directory : null);
+            // A file's address can be updated; a stream's cannot, so it keeps the server's answer.
+            if (ex is DownloadFailedException { LinkRefused: { } status } && active.Job.Record.Media is null)
+                error = string.Format(CultureInfo.CurrentCulture, Strings.ErrorLinkRefused, status);
             var cause = ex is DownloadFailedException { InnerException: { } inner } ? inner : ex;
             passing = IsPassing(cause);
             asked = (cause as Net.HttpBusyException)?.RetryAfter;

@@ -239,7 +239,12 @@ segmentazione dinamica, ripresa, ripiego su una connessione, quote e code funzio
 - **Segmentazione**: il file viene diviso in N range (minimo 1 MB ciascuno) scritti in un unico file `.part` preallocato e sparse.
 - **Segmentazione dinamica**: una connessione che finisce il suo range prende la metà non scaricata del range più grande ancora attivo.
 - **Pausa/ripresa**: ogni secondo i segmenti vengono salvati in SQLite, dopo il flush su disco.
-  Alla ripresa, `If-Range` con ETag/Last-Modified garantisce che il file sul server non sia cambiato; se è cambiato, il download riparte da zero.
+  Alla ripresa, `If-Range` con ETag/Last-Modified garantisce che il file sul server non sia cambiato; se è cambiato, un download ripreso a mano riparte da zero.
+  Il parziale resta invece dov'è se a cambiare il file è stato un tentativo automatico, o se al suo posto risponde una pagina web.
+- **Ripresa automatica**: dopo un errore di passaggio (rete, timeout, 408, 429, 5xx) il download torna in attesa e riprova dopo
+  30 s, 1, 2, 4, 8 minuti e poi ogni 10 (±20 %), fino a 10 tentativi senza nuovi dati; un `Retry-After` più lungo vince. Quelli
+  avviati a mano ripartono al massimo uno al secondo. Non si ritentano un link rifiutato (403, 404, 410), gli errori del disco,
+  un indirizzo non consentito e un server senza ripresa quando ci sono già dati scaricati.
 - **Server che limitano le connessioni** (429/503): le connessioni in eccesso si ritirano e le altre completano il loro range.
 - **Avvio manuale e code**: "Avvia" parte subito, fuori da ogni limite e quota; "In coda" attende il proprio turno nella sua coda.
 - **Limite di velocità**: token bucket globale condiviso da tutte le connessioni, modificabile anche dall'area di notifica.
@@ -341,7 +346,8 @@ numerato: niente viene mai sovrascritto).
   - Una coda con pianificazione o con azione finale lavora "a giri": quando ha finito si ferma da sola. Una coda semplice
     resta attiva, così i download aggiunti dopo partono subito.
 - **Errori**: un download avviato dalla coda che fallisce torna in attesa e viene ritentato dopo la pausa scelta, fino al numero
-  di tentativi; il motivo e l'ora del prossimo tentativo sono nel tooltip.
+  di tentativi; il motivo e l'ora del prossimo tentativo sono nel tooltip. Con 0 tentativi (predefinito) vale la ripresa
+  automatica descritta sopra.
 - **Quote**: MB trasferiti negli ultimi 60 minuti, per coda e globale (Impostazioni). Una coda che supera la quota restituisce
   i suoi download all'attesa (entro un secondo) e riprende quando l'ora scorre; gli avvii manuali non sono bloccati ma contano.
 - **A fine coda**: nessuna azione, chiudi app, sospendi, iberna, spegni il PC. Prima compare un conto alla rovescia di 60 secondi,
@@ -611,7 +617,8 @@ scansione antivirus, numero di connessioni, user agent, limite di velocità per 
   elenco dei segmenti, velocità, tempo rimasto, pausa/ripresa.
 - **Proprietà** (Alt+Invio): dettagli, categoria e **Aggiorna indirizzo** per un link scaduto. L'app interroga il nuovo indirizzo:
   stessa dimensione e stesso ETag (o data di ultima modifica) → i dati già scaricati vengono mantenuti; file diverso → si
-  ricomincia da zero dopo conferma; stessa dimensione ma nessun dato per verificare → decidi tu.
+  ricomincia da zero dopo conferma; stessa dimensione ma nessun dato per verificare → decidi tu. Un download in errore con i dati
+  mantenuti riparte da solo.
 - **Notifiche di Windows** a fine download con i pulsanti **Apri** e **Apri cartella** (disattivabili in Impostazioni).
   I pulsanti usano link `baton:` firmati (HMAC) con una chiave dell'utente, che coprono anche l'ID del download e una
   scadenza di 7 giorni: una pagina web non può usarli per aprire file, e un link vecchio o di un altro download non vale.

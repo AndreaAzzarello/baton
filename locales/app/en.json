@@ -1169,6 +1169,7 @@
  "ErrorRangeGone": "The requested range no longer exists on the server.",
  "ErrorRangeDiffers": "The server returned a different range than requested.",
  "ErrorFileChangedKept": "The file on the server has changed, or the link has expired. The part already downloaded is kept; trying again by hand starts over.",
+ "ErrorLinkRefused": "The link has probably expired: Properties > Update address (error {0}).",
  "ErrorFtpMissing": "The file does not exist on the FTP server.",
  "ErrorFtpRefusedConnection": "The FTP server refused the connection: {0}",
  "ErrorFtpRefusedFile": "The FTP server refused the file: {0}",

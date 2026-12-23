@@ -4,6 +4,17 @@ Versioni di Baton (app ed estensione), che fino alla 1.1 si chiamava **DownloadM
 [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/); numerazione [SemVer](https://semver.org/lang/it/). Le date sono
 quelle dei commit.
 
+## [Non rilasciato]
+
+- **I download che si fermavano con «!» ripartono da soli.** Rete caduta, server che non risponde, errore 408, 429 o 5xx: il
+  download torna in attesa e riprova dopo 30 s, 1, 2, 4, 8 minuti e poi ogni 10, fino a 10 tentativi senza nuovi dati (un
+  `Retry-After` più lungo vince). Vale anche per quelli avviati a mano; l'ora del prossimo tentativo è nel tooltip. Se la coda ha
+  i suoi «tentativi in caso di errore», comandano quelli.
+- **Il parziale non si perde.** Se al posto del file risponde una pagina web (link scaduto) Baton si ferma e conserva i dati, e
+  un tentativo automatico non riparte mai da zero su un file cambiato. Prima la pagina poteva essere salvata come file completato.
+- Una connessione rifiutata (403, 404, 410) non ferma le altre; per un link rifiutato il messaggio dice di usare **Aggiorna
+  indirizzo**, e con i dati conservati il download riparte da solo.
+
 ## [1.5.0] — in preparazione
 
 «Velocità e lancio» (le altre voci della 1.5 si aggiungono qui man mano che sono pronte).

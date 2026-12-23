@@ -87,6 +87,29 @@ public sealed class UrlUpdateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFailedDownload_GivenANewAddress_GoesOnByItself()
+    {
+        var content = TestFileServer.RandomBytes(1024 * 1024, 93);
+        var original = new ServedFile { Content = content, ETag = "\"same\"", Throttle = _ => 512 * 1024 };
+        var (store, service, id) = await PartialDownloadAsync(original, "expired.bin");
+        await using (service)
+        using (store)
+        {
+            original.Authorize = _ => false; // the link expired
+            service.Start(id);
+            await WaitUntil(() => service.GetSnapshot(id)!.Status == DownloadStatus.Failed);
+            Assert.Equal(string.Format(Baton.Core.Resources.Strings.ErrorLinkRefused, 403), service.GetSnapshot(id)!.Error);
+
+            var mirror = _server.Add("fresh.bin", new ServedFile { Content = content, ETag = "\"same\"" });
+            await service.ChangeUrlAsync(id, await service.CheckNewUrlAsync(id, mirror), keepData: true);
+
+            await WaitUntil(() => service.GetSnapshot(id)!.Status == DownloadStatus.Completed);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(content)),
+                Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(_dir, "target.bin")))));
+        }
+    }
+
+    [Fact]
     public async Task DifferentFile_IsDetected_AndRestartsFromZero()
     {
         var original = new ServedFile { Content = TestFileServer.RandomBytes(1024 * 1024, 91), ETag = "\"v1\"", Throttle = _ => 512 * 1024 };

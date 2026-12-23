@@ -382,6 +382,7 @@ I download in corso vengono fermati e i dati parziali eliminati. Dal Cestino i f
   <data name="ErrorHashFormat" xml:space="preserve"><value>Hash non riconosciuto: incolla un MD5 (32 caratteri), un SHA-1 (40) o uno SHA-256 (64), anche con il prefisso "sha256:".</value></data>
   <data name="ErrorIncomplete" xml:space="preserve"><value>Il download si è interrotto prima di ricevere tutti i dati.</value></data>
   <data name="ErrorInvalidUrl" xml:space="preserve"><value>Inserisci un indirizzo valido: http://, https://, ftp://, ftps:// (TLS implicito) o ftpes:// (TLS esplicito).</value></data>
+  <data name="ErrorLinkRefused" xml:space="preserve"><value>Il link è probabilmente scaduto: Proprietà &gt; Aggiorna indirizzo (errore {0}).</value></data>
   <data name="ErrorMoveToCategory" xml:space="preserve"><value>Alcuni file non sono stati spostati: {0}</value></data>
   <data name="ErrorNewerDatabase" xml:space="preserve"><value>Il database è stato creato da una versione più recente dell'app (schema {0}).</value></data>
   <data name="ErrorNoAnswer" xml:space="preserve"><value>Il server non ha risposto entro {0:0} s.</value></data>

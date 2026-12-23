@@ -42,6 +42,7 @@ Details in [PRIVACY.md](PRIVACY.md).
 ## Features
 
 - **Segmented downloads** with up to 32 connections (8 by default), dynamic segmentation, pause and resume (also after a restart).
+- **Goes on by itself** after network errors, timeouts, 429 and 5xx, with growing waits; the partial file is kept when a link expires.
 - **Queues and scheduling**: named queues, days and hours, hourly quotas, wake timers, end-of-queue actions.
 - **Categories**: one folder for everything or a subfolder per file type, your choice; a category can have a folder of its own. Light, dark and system themes; notification-area icon.
 - **HTTP/HTTPS, FTP/FTPS**, proxies (system, HTTP, SOCKS5, PAC) and authentication (Basic, Digest, NTLM, Negotiate).
