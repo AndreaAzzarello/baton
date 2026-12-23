@@ -184,6 +184,11 @@ public sealed class EngineOptions
     /// <summary>A Retry-After up to this long is waited in place; a longer one sends the download back to the queue until then.</summary>
     public TimeSpan MaxRetryAfterWait { get; set; } = TimeSpan.FromSeconds(120);
 
+    /// <summary>
+    /// The run was not asked for by hand (a queue started it, also by its schedule): data on disk is never thrown away for it.
+    /// </summary>
+    public bool KeepPartialData { get; set; }
+
     /// <summary>A download that stops for a passing reason is tried again after this long, then twice as long, up to 20 times this.</summary>
     public TimeSpan AutoRetryBaseDelay { get; set; } = TimeSpan.FromSeconds(30);
 

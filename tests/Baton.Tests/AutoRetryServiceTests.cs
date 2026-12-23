@@ -114,6 +114,53 @@ public sealed class AutoRetryServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PauseAll_EndsTheRetries()
+    {
+        await using var service = NewService();
+        var id = service.Add(_server.Add("all.bin", Busy()), startNow: true);
+        await Waiting(service, id);
+
+        await service.PauseAllAsync();
+        Due(service);
+
+        Assert.Equal(DownloadStatus.Paused, service.GetSnapshot(id)!.Status);
+    }
+
+    [Fact]
+    public async Task AScheduledSecondChance_KeepsThePartialFileOfAChangedFile()
+    {
+        _clock.UtcNow = FakeClock.Local(2026, 10, 14, 21, 59);
+        var options = Options();
+        options.AutoRetryLimit = 0;
+        var file = new ServedFile { Content = TestFileServer.RandomBytes(1024 * 1024, 11), FailRequests = 1, FailAfterBytes = 160 * 1024 };
+        await using var service = NewService(options);
+        long id = 0;
+        file.BeforeCut = (from, sent) => WaitUntil(() => service.GetSnapshot(Volatile.Read(ref id)) is { } s && s.Downloaded >= from + sent - 16 * 1024);
+        var queue = service.SaveQueue(new DownloadQueue
+        {
+            Name = "Night",
+            Schedule = new QueueSchedule { Enabled = true, Start = new TimeOnly(22, 0), Stop = new TimeOnly(23, 0) },
+        }).Id;
+        Volatile.Write(ref id, service.Add(_server.Add("night.bin", file), startNow: false, queueId: queue));
+        _clock.UtcNow = FakeClock.Local(2026, 10, 14, 22, 0);
+        service.Tick();
+        await WaitUntil(() => service.GetSnapshot(id)!.Status == DownloadStatus.Failed);
+        var kept = service.GetSnapshot(id)!.Downloaded;
+        Assert.True(kept > 0);
+
+        file.ETag = "\"v2\"";
+        _clock.UtcNow = FakeClock.Local(2026, 10, 14, 23, 30);
+        service.Tick();
+        _clock.UtcNow = FakeClock.Local(2026, 10, 15, 22, 0);
+        service.Tick();
+        await WaitUntil(() => service.GetSnapshot(id)!.Status is DownloadStatus.Failed or DownloadStatus.Completed);
+
+        var end = service.GetSnapshot(id)!;
+        Assert.Equal(Baton.Core.Resources.Strings.ErrorFileChangedKept, end.Error);
+        Assert.Equal(kept, end.Downloaded);
+    }
+
+    [Fact]
     public async Task TenFailedTogether_StartOneAtATime()
     {
         await using var service = NewService();

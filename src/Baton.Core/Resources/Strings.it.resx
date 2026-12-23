@@ -369,7 +369,7 @@ I download in corso vengono fermati e i dati parziali eliminati. Dal Cestino i f
   <data name="ErrorDiskFull" xml:space="preserve"><value>Spazio su disco esaurito {0}: libera spazio e riprendi il download, i dati già scaricati sono conservati.</value></data>
   <data name="ErrorDownloadGone" xml:space="preserve"><value>Il download non esiste più.</value></data>
   <data name="ErrorFfmpegStart" xml:space="preserve"><value>Non è stato possibile avviare ffmpeg.</value></data>
-  <data name="ErrorFileChangedKept" xml:space="preserve"><value>Il file sul server è cambiato o il link è scaduto. La parte già scaricata è conservata; riprovando a mano si riparte da zero.</value></data>
+  <data name="ErrorFileChangedKept" xml:space="preserve"><value>Il file sul server è cambiato o il link è scaduto: la parte già scaricata è conservata. Per un link scaduto usa Proprietà &gt; Aggiorna indirizzo; per un file cambiato, Avvia lo riscarica da zero.</value></data>
   <data name="ErrorFileMissing" xml:space="preserve"><value>Il file non esiste più: potrebbe essere stato spostato o eliminato.</value></data>
   <data name="ErrorFolderNotAbsolute" xml:space="preserve"><value>Indica una cartella completa (es. C:\Users\…\Downloads).</value></data>
   <data name="ErrorFolderNotWritable" xml:space="preserve"><value>Impossibile scrivere nella cartella {0}: scegli un'altra cartella in Proprietà o nelle Impostazioni.</value></data>

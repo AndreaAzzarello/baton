@@ -690,7 +690,21 @@ public sealed partial class DownloadService : IAsyncDisposable
 
     public Task PauseAsync(long id) => StopAsync(a => a.Job.Record.Id == id, _ => DownloadStatus.Paused, alsoUnqueue: id);
 
-    public Task PauseAllAsync() => StopAsync(_ => true, _ => DownloadStatus.Paused);
+    public Task PauseAllAsync()
+    {
+        lock (_lock)
+        {
+            // Manual downloads waiting for an automatic attempt are paused too, or they would start again by themselves.
+            foreach (var record in _items.Where(i => _manualRetries.Contains(i.Id) && i.Status == DownloadStatus.Queued))
+            {
+                record.Status = DownloadStatus.Paused;
+                record.RetryAtUtc = null;
+                _store.Update(record);
+            }
+            _manualRetries.Clear();
+        }
+        return StopAsync(_ => true, _ => DownloadStatus.Paused);
+    }
 
     /// <summary>Starts the main queue.</summary>
     public void StartQueue() => StartQueue(MainQueueId);
@@ -1607,6 +1621,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             MaxRetryAfterWait = _engineTemplate.MaxRetryAfterWait,
             Budget = _budget,
             RetryRandom = _engineTemplate.RetryRandom,
+            KeepPartialData = fromQueue,
             CheckpointInterval = _engineTemplate.CheckpointInterval,
             // A test engine saves at its own pace; the real one every 5 s, or sooner after 64 MB (never less than 2 s apart).
             ProgressSaveInterval = _customEngine ? _engineTemplate.ProgressSaveInterval : TimeSpan.FromSeconds(5),

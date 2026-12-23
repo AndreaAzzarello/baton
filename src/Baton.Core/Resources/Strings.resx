@@ -369,7 +369,7 @@ Running downloads are stopped and their partial data deleted. Files can be resto
   <data name="ErrorDiskFull" xml:space="preserve"><value>Disk full {0}: free some space and resume the download, the data already downloaded is kept.</value></data>
   <data name="ErrorDownloadGone" xml:space="preserve"><value>The download no longer exists.</value></data>
   <data name="ErrorFfmpegStart" xml:space="preserve"><value>ffmpeg could not be started.</value></data>
-  <data name="ErrorFileChangedKept" xml:space="preserve"><value>The file on the server has changed, or the link has expired. The part already downloaded is kept; trying again by hand starts over.</value></data>
+  <data name="ErrorFileChangedKept" xml:space="preserve"><value>The file on the server has changed, or the link has expired: the part already downloaded is kept. For an expired link use Properties &gt; Update address; for a changed file, Start downloads it from the beginning.</value></data>
   <data name="ErrorFileMissing" xml:space="preserve"><value>The file no longer exists: it may have been moved or deleted.</value></data>
   <data name="ErrorFolderNotAbsolute" xml:space="preserve"><value>Enter a full folder path (e.g. C:\Users\…\Downloads).</value></data>
   <data name="ErrorFolderNotWritable" xml:space="preserve"><value>Cannot write to the folder {0}: choose another folder in Properties or in Settings.</value></data>

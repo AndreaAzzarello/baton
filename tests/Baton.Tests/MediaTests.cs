@@ -97,6 +97,27 @@ public sealed partial class MediaTests : IAsyncLifetime
         return service.GetSnapshot(id)!;
     }
 
+    [Fact]
+    public async Task HlsSegmentsAlreadyOnDisk_AreNotNewBytes_TheAutomaticAttemptsEnd()
+    {
+        var url = Serve("ts-master.m3u8", Hls);
+        Serve("v720.m3u8", Hls);
+        Serve("v360.m3u8", Hls);
+        Segments(Enumerable.Range(0, 4).Select(i => $"v720_{i}.ts"));
+        _server.Add("v720_4.ts", new ServedFile { Content = new byte[1000], RejectRequests = int.MaxValue, RejectStatus = 503 });
+        var options = new EngineOptions { RetryBaseDelay = TimeSpan.FromMilliseconds(10), MaxRetries = 0, AutoRetryLimit = 1 };
+        var clock = new FakeClock(new DateTime(2026, 10, 14, 10, 0, 0));
+        using var store = Store(connections: 1);
+        await using var service = new DownloadService(store, engineTemplate: options, clock: clock, autoTick: false);
+
+        var id = service.AddMedia(new MediaRequest(url, "http://127.0.0.1/watch", "Video", VariantId: "hls:1"), "hls", "720p");
+        await WaitUntil(() => service.GetSnapshot(id)!.RetryAtUtc is not null);
+        clock.Advance(TimeSpan.FromHours(1));
+        service.Tick();
+
+        await WaitUntil(() => service.GetSnapshot(id)!.Status == DownloadStatus.Failed);
+    }
+
     // ------------------------------------------------------------------ parsing
 
     [Fact]

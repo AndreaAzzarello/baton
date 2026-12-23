@@ -239,8 +239,9 @@ segmentazione dinamica, ripresa, ripiego su una connessione, quote e code funzio
 - **Segmentazione**: il file viene diviso in N range (minimo 1 MB ciascuno) scritti in un unico file `.part` preallocato e sparse.
 - **Segmentazione dinamica**: una connessione che finisce il suo range prende la metà non scaricata del range più grande ancora attivo.
 - **Pausa/ripresa**: ogni secondo i segmenti vengono salvati in SQLite, dopo il flush su disco.
-  Alla ripresa, `If-Range` con ETag/Last-Modified garantisce che il file sul server non sia cambiato; se è cambiato, un download ripreso a mano riparte da zero.
-  Il parziale resta invece dov'è se a cambiare il file è stato un tentativo automatico, o se al suo posto risponde una pagina web.
+  Alla ripresa, `If-Range` con ETag/Last-Modified garantisce che il file sul server non sia cambiato; se è cambiato, un download ripreso a mano (**Avvia** / **Riprova**) riparte da zero.
+  Il parziale resta invece dov'è se ad avviare il download è stata una coda (anche pianificata) o un tentativo automatico, o se
+  al posto del file risponde una pagina web.
 - **Ripresa automatica**: dopo un errore di passaggio (rete, timeout, 408, 429, 5xx) il download torna in attesa e riprova dopo
   30 s, 1, 2, 4, 8 minuti e poi ogni 10 (±20 %), fino a 10 tentativi senza nuovi dati; un `Retry-After` più lungo vince. Quelli
   avviati a mano ripartono al massimo uno al secondo. Non si ritentano un link rifiutato (403, 404, 410), gli errori del disco,

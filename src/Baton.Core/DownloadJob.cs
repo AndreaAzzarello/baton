@@ -283,12 +283,12 @@ public sealed class DownloadJob : IDownloadJob
     }
 
     /// <summary>
-    /// Bytes on disk are not thrown away when a web page answers where the file was (a link that expired), nor by an attempt nobody
-    /// asked for by hand. A server without ranges has nothing to resume from: its attempts start over as before.
+    /// Bytes on disk are not thrown away when a web page answers where the file was (a link that expired), nor by a run nobody
+    /// asked for by hand (a queue's, or an automatic attempt). A server without ranges has nothing to resume from: its attempts start over as before.
     /// </summary>
     private bool MustKeepPartialData(ProbeResult probe) =>
         Record.Segments.Any(s => s.Written > 0)
-        && ((Record.Failures > 0 && Record.SupportsRanges) || (IsPage(probe.ContentType) && !IsPage(Record.ContentType)));
+        && (((_options.KeepPartialData || Record.Failures > 0) && Record.SupportsRanges) || (IsPage(probe.ContentType) && !IsPage(Record.ContentType)));
 
     private static bool IsPage(string? contentType) => string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase);
 

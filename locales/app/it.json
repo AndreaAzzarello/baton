@@ -1168,7 +1168,7 @@
  "ErrorWholeFile": "Il server ha inviato l'intero file invece della parte richiesta.",
  "ErrorRangeGone": "La parte richiesta non esiste più sul server.",
  "ErrorRangeDiffers": "Il server ha restituito una parte diversa da quella richiesta.",
- "ErrorFileChangedKept": "Il file sul server è cambiato o il link è scaduto. La parte già scaricata è conservata; riprovando a mano si riparte da zero.",
+ "ErrorFileChangedKept": "Il file sul server è cambiato o il link è scaduto: la parte già scaricata è conservata. Per un link scaduto usa Proprietà > Aggiorna indirizzo; per un file cambiato, Avvia lo riscarica da zero.",
  "ErrorLinkRefused": "Il link è probabilmente scaduto: Proprietà > Aggiorna indirizzo (errore {0}).",
  "ErrorFtpMissing": "Il file non esiste sul server FTP.",
  "ErrorFtpRefusedConnection": "Il server FTP ha rifiutato la connessione: {0}",
