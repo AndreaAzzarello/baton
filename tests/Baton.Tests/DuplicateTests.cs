@@ -53,8 +53,10 @@ public sealed class DuplicateTests : IAsyncLifetime
         }
     }
 
+    // Completed shows a moment before the run has ended, and until then "clear completed" leaves the download where it is.
     private static Task<DownloadSnapshot> Finished(DownloadService service, long id) =>
-        WaitFor(() => service.GetSnapshot(id)!.Status is DownloadStatus.Completed or DownloadStatus.Failed).ContinueWith(_ => service.GetSnapshot(id)!);
+        WaitFor(() => service.GetSnapshot(id)!.Status is DownloadStatus.Failed || service.CompletedToClear().Any(s => s.Id == id))
+            .ContinueWith(_ => service.GetSnapshot(id)!);
 
     private static DownloadRecord Record(string url, string? name = null, string? etag = null, string? lastModified = null, long? size = null,
         DownloadStatus status = DownloadStatus.Completed, long id = 1) =>

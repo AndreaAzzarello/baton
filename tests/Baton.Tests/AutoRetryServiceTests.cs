@@ -402,7 +402,7 @@ public sealed class AutoRetryServiceTests : IAsyncLifetime
     public async Task ARangeServerThatStopsBeforeTheFirstByte_IsDownloadedWhole()
     {
         _store.SaveSettings(new AppSettings { DownloadFolder = _dir, MaxConnections = 4 });
-        var file = new ServedFile { Content = TestFileServer.RandomBytes(1024 * 1024, 35), FailRequests = 4, FailAfterBytes = 0 };
+        var file = new ServedFile { Content = TestFileServer.RandomBytes(1024 * 1024, 35), FailRequests = int.MaxValue, FailAfterBytes = 0 }; // every answer, or the first run may finish by itself
         await using var service = NewService();
         var id = service.Add(_server.Add("stops.bin", file), startNow: true);
         await Waiting(service, id);

@@ -3,6 +3,7 @@
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-24
+- Two tests made independent of timing, causes checked first: one assumed a run with 4 connections would fail when an extra connection that fails is only dropped; one cleared completed downloads before their run had ended. No engine change.
 - Review of the retry work, fixes (all with a failing test first): a stale range plan or a missing `.part` could save a corrupt file as completed (also in 1.5.0); partial data is now discarded only by the user's Start/Retry; a stop wins over a failure on its way out; the automatic attempts do not resend a form; long `Retry-After` waits count as attempts; a queue stays open while a manual retry runs; a page cannot replace the data of a server without ranges; a blocked redirect is not retried.
 - Left as they are, reported: a due manual retry can wait behind a full queue; a queue with "attempts on error" 1 retries less than one with 0.
 
