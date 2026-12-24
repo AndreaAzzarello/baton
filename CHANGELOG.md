@@ -27,7 +27,7 @@ quelle dei commit.
 - Una connessione rifiutata (403, 404, 410) non ferma le altre; per un link rifiutato il messaggio dice di usare **Aggiorna
   indirizzo**, e con i dati conservati il download riparte da solo.
 
-## [1.5.0] — in preparazione
+## [1.5.0] — 2026-12-09
 
 «Velocità e lancio» (le altre voci della 1.5 si aggiungono qui man mano che sono pronte).
 

@@ -1065,9 +1065,8 @@ Restano aperte finché un test non le conferma o le esclude; le segnalazioni son
 
 ## Roadmap
 
-- **Ora (1.4.0 uscita)**: riga di comando `batonctl`, duplicati, monitor degli appunti, cartelle «alla IDM». La firma Authenticode non c'è: SignPath Foundation ha rifiutato la domanda. Winget: non ancora disponibile.
+- **Ora (1.5)**: «Velocità e lancio» (un banco di prova che chiunque può rifare, ottimizzazioni del motore misurate, una versione più leggera per chi ha già il runtime .NET 10 Desktop, traduzioni della comunità) e, con la 1.5.1, ripresa automatica e file parziali al sicuro. La firma Authenticode non c'è: SignPath Foundation ha rifiutato la domanda. Winget: non ancora disponibile.
 - **Fatto, 1.4.1 e 1.4.2 "Automation"**: API locale e regole automatiche; server MCP per gli agenti AI.
-- **Prossima, 1.5 "Velocità e lancio"**: un banco di prova che chiunque può rifare, ottimizzazioni del motore tenute solo se misurate, una versione più leggera per chi ha già il runtime .NET 10 Desktop, traduzioni della comunità.
 - **Quindi, 1.6 "AI, opzionale e rispettosa della privacy"**: comandi in linguaggio naturale e filtri del grabber assistiti, spenta all'inizio, con la tua chiave API.
 - **Da valutare**: Metalink, estrazione degli archivi, store dei browser, altre lingue, una 2.x multipiattaforma.
 

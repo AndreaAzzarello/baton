@@ -34,13 +34,14 @@ Start-Process "$base\app\Baton.exe" -ArgumentList '--tray' | Out-Null
 $title = $null
 for ($i = 0; $i -lt 90 -and -not $title; $i++) {
   Start-Sleep 1
-  $title = Get-Process Baton -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base\*" -and $_.MainWindowTitle -in 'Update', 'Aggiornamento' } |
-    Select-Object -First 1 -ExpandProperty MainWindowTitle
+  $window = Get-Process Baton -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base\*" -and $_.MainWindowTitle -in 'Update', 'Aggiornamento' } |
+    Select-Object -First 1
+  if ($window) { $title = $window.MainWindowTitle }
 }
 Check ([bool]$title) "the update is offered to $from"
-$names = (& "$PSScriptRoot\ui.ps1" -Window $title -Action dump) -join "`n"
+$names = (& "$PSScriptRoot\ui.ps1" -Window $title -Action dump -ProcessId $window.Id) -join "`n"
 Check ($names -match [regex]::Escape($Expect)) "the offered version is $Expect"
-& "$PSScriptRoot\ui.ps1" -Window $title -Action invoke -Name $(if ($title -eq 'Update') { 'Download and install' } else { 'Scarica e installa' }) | Out-Null
+& "$PSScriptRoot\ui.ps1" -Window $title -Action invoke -Name $(if ($title -eq 'Update') { 'Download and install' } else { 'Scarica e installa' }) -ProcessId $window.Id | Out-Null
 for ($i = 0; $i -lt 300 -and (Version "$base\app\Baton.exe") -ne $Expect; $i++) { Start-Sleep 1 }
 Start-Sleep 20 # the new version reports that it started; the previous one, waiting as a watcher, closes
 Check ((Version "$base\app\Baton.exe") -eq $Expect) "Baton.exe is now $(Version "$base\app\Baton.exe")"
