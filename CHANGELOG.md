@@ -4,7 +4,7 @@ Versioni di Baton (app ed estensione), che fino alla 1.1 si chiamava **DownloadM
 [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/); numerazione [SemVer](https://semver.org/lang/it/). Le date sono
 quelle dei commit.
 
-## [1.5.1] — in preparazione
+## [1.5.1] — 2026-12-24
 
 - **Corretto: due casi potevano salvare un file corrotto come «Completato»** (c'erano anche nella 1.5.0). Un file che cambiava
   sul server prima che Baton ne avesse scritto un byte veniva scaricato con la divisione in parti vecchia; un file `.part`
