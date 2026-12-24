@@ -179,6 +179,18 @@ public sealed class MainListCommandsTests : IDisposable
     });
 
     [Fact]
+    public void DoubleClick_OnAFailedRow_OnlyShowsTheProgressWindow() => Sta(() =>
+    {
+        using var s = Open(Database(("c.zip", 4, 100)));
+        s.Vm.UpdateSelection(s.Items("c.zip"));
+
+        s.Vm.DefaultActionCommand.Execute(null);
+
+        Assert.Equal(DownloadStatus.Failed, s.Service.GetSnapshots().Single().Status);
+        Assert.Contains(s.Dialogs.Calls, c => c.Method == nameof(IDialogService.ShowProgress));
+    });
+
+    [Fact]
     public void StatusBar_ShowsDownloadedOfTotal_AndAQuestionMarkWhenATotalIsUnknown() => Sta(() =>
     {
         var path = Database(("done.zip", 3, 3000), ("half.zip", 2, 2048), ("nosize.bin", 2, -1));

@@ -211,21 +211,26 @@ public sealed class HttpTransport(HttpClient http, bool ownsClient, string url, 
 
     private static void Validate(HttpResponseMessage response, DownloadRecord record, long offset)
     {
+        var page = DownloadJob.IsPage(response.Content.Headers.ContentType?.MediaType);
         if (record.SupportsRanges)
         {
             if (response.StatusCode == HttpStatusCode.OK)
-                throw new ResourceChangedException(Strings.ErrorWholeFile);
+                throw new ResourceChangedException(Strings.ErrorWholeFile) { Page = page };
             if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
-                throw new ResourceChangedException(Strings.ErrorRangeGone);
+                throw new ResourceChangedException(Strings.ErrorRangeGone); // its error body is often a page: not a sign of anything
             if (!response.IsSuccessStatusCode)
                 throw HttpErrors.FromResponse(response);
             var range = response.Content.Headers.ContentRange;
             if (range?.From != offset || (range.Length is { } length && length != record.TotalSize))
-                throw new ResourceChangedException(Strings.ErrorRangeDiffers);
+                throw new ResourceChangedException(Strings.ErrorRangeDiffers) { Page = page };
         }
         else if (!response.IsSuccessStatusCode)
         {
             throw HttpErrors.FromResponse(response);
+        }
+        else if (page && record.ContentType is not null && !DownloadJob.IsPage(record.ContentType))
+        {
+            throw new DownloadFailedException(Strings.ErrorFileChangedKept);
         }
     }
 

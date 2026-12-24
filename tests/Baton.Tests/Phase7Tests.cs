@@ -94,7 +94,8 @@ public sealed class Phase7Tests
         using (var toPrivate = new HttpRequestMessage(HttpMethod.Get, "http://8.8.8.8/start"))
         {
             toPrivate.Options.Set(Core.Net.UrlGuard.PublicOnly, true);
-            await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(toPrivate));
+            var refused = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(toPrivate));
+            Assert.IsType<DownloadFailedException>(refused.InnerException); // a refusal, not retried
         }
         Assert.DoesNotContain(network.Seen, r => r.RequestUri!.Host == "10.0.0.5"); // refused before it was asked
 

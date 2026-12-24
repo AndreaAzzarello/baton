@@ -37,7 +37,7 @@ public sealed class GuardedRedirectHandler : DelegatingHandler
                 return response;
             response.Dispose();
             if (await UrlGuard.IsPrivateHostAsync(next.IdnHost, ct))
-                throw new HttpRequestException(Strings.MediaErrorPrivate);
+                throw new HttpRequestException(Strings.MediaErrorPrivate, new DownloadFailedException(Strings.MediaErrorPrivate));
             var follow = new HttpRequestMessage(current.Method, next) { Version = current.Version, VersionPolicy = current.VersionPolicy };
             // Referer, User-Agent, Range...; a login or cookies are added by the handler for each host, never carried over.
             foreach (var header in current.Headers)

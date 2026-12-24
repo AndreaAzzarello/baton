@@ -4,7 +4,18 @@ Versioni di Baton (app ed estensione), che fino alla 1.1 si chiamava **DownloadM
 [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/); numerazione [SemVer](https://semver.org/lang/it/). Le date sono
 quelle dei commit.
 
-## [Non rilasciato]
+## [1.5.1] — in preparazione
+
+- **Corretto: due casi potevano salvare un file corrotto come «Completato»** (c'erano anche nella 1.5.0). Un file che cambiava
+  sul server prima che Baton ne avesse scritto un byte veniva scaricato con la divisione in parti vecchia; un file `.part`
+  cancellato o accorciato da altri programmi veniva riempito di zeri. Se un download fallito e poi ripreso ti dà un file che
+  non si apre, scaricalo di nuovo.
+- Il parziale lo scartano solo **Avvia** e **Riprova** chiesti da te nell'app: non le code, i tentativi automatici, un nuovo
+  indirizzo, l'API, l'MCP o `batonctl`. Il doppio clic su una riga in errore apre solo la finestra di avanzamento. Fa eccezione un server
+  senza ripresa: lì una coda riparte per forza dal primo byte.
+- Una pausa non viene più annullata da un tentativo automatico, e «Pausa tutto» ferma anche i tentativi in attesa.
+- La nuova ripresa automatica non reinvia i moduli (POST); anche le attese chieste dal server contano nei 10 tentativi; una coda non
+  risulta finita mentre riprende un download; senza ripresa sul server, una pagina web non sostituisce i dati già scaricati.
 
 - **I download che si fermavano con «!» ripartono da soli.** Rete caduta, server che non risponde, errore 408, 429 o 5xx: il
   download torna in attesa e riprova dopo 30 s, 1, 2, 4, 8 minuti e poi ogni 10, fino a 10 tentativi senza nuovi dati (un

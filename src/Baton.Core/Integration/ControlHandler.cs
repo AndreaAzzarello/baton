@@ -136,6 +136,7 @@ public sealed class ControlHandler(DownloadService service, Func<AutomationLevel
                     // In order, through the queues: hundreds of downloads do not all start at once.
                     var wanted = service.GetSnapshots()
                         .Where(s => message.Type == Messages.Retry ? s.Status == DownloadStatus.Failed : s.Status is DownloadStatus.Paused or DownloadStatus.Failed)
+                        .Where(s => !service.RestartLosesData(s.Id))
                         .ToList();
                     foreach (var s in wanted)
                         service.Enqueue(s.Id);
@@ -145,7 +146,9 @@ public sealed class ControlHandler(DownloadService service, Func<AutomationLevel
                     return error;
                 if (found.Status == DownloadStatus.Completed || (message.Type == Messages.Retry && found.Status != DownloadStatus.Failed))
                     return Fail(ReplyCode.CannotRestart, "This download cannot be started again.");
-                service.Start(found.Id);
+                if (service.RestartLosesData(found.Id))
+                    return Fail(ReplyCode.CannotRestart, "Its server cannot resume, so starting it again would throw away the downloaded data. Start it from Baton.");
+                service.Start(found.Id, discardChangedData: false);
                 return Ok(download: Info(service.GetSnapshot(found.Id)!));
             case Messages.Remove:
                 // From the list only: the files stay on the disk, whatever the origin.

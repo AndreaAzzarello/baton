@@ -370,7 +370,7 @@ public partial class App : Application
                 return;
             _service.ProvideLogin(request, answer.Username, answer.Password, answer.Remember);
             foreach (var other in waiting.Skip(1))
-                _service.Start(other.DownloadId);
+                _service.Start(other.DownloadId, discardChangedData: false);
         }
         finally
         {

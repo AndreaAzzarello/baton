@@ -83,11 +83,12 @@ public sealed class DownloadJob : IDownloadJob
                 await RunOnceAsync(ct);
                 return;
             }
-            catch (ResourceChangedException) when (attempt == 0)
+            catch (ResourceChangedException ex) when (attempt == 0)
             {
                 // The file on the server changed since the partial data was written: start over once, after asking again what the
-                // server has now (only that answer tells whether the data may be thrown away).
-                _rangeRefused = true;
+                // server has now (only that answer tells whether the data may be thrown away). One web page in place of one range
+                // (a captive portal, a rate notice) says nothing about the file: the second look alone decides.
+                _rangeRefused = !ex.Page || IsPage(Record.ContentType);
             }
         }
     }
@@ -178,6 +179,17 @@ public sealed class DownloadJob : IDownloadJob
 
     private async Task RunAfterProbeAsync(ProbeResult probe, CancellationToken ct)
     {
+        // Only what the part file still holds counts as written: a missing or shortened file is not completed with zeros.
+        // A folder that cannot be reached (a drive that is off) fails here, with the saved ranges untouched.
+        if (Record.Segments.Any(s => s.Written > 0))
+            Directory.CreateDirectory(Record.Directory);
+        var onDisk = Record.PartPath is { } part && File.Exists(part) ? new FileInfo(part).Length : 0;
+        foreach (var segment in Record.Segments)
+            segment.Written = Math.Clamp(onDisk - segment.Start, 0, segment.Written);
+        // With nothing written the saved ranges are only a plan for what the server had then.
+        if (Record.Segments.Count > 0 && Record.Segments.All(s => s.Written == 0))
+            DiscardPartialData();
+
         if (_rangeRefused || !CanResume(probe))
         {
             if (MustKeepPartialData(probe))
@@ -283,14 +295,14 @@ public sealed class DownloadJob : IDownloadJob
     }
 
     /// <summary>
-    /// Bytes on disk are not thrown away when a web page answers where the file was (a link that expired), nor by a run nobody
-    /// asked for by hand (a queue's, or an automatic attempt). A server without ranges has nothing to resume from: its attempts start over as before.
+    /// Bytes on disk are not thrown away when a web page answers where the file was (a link that expired), nor by a run the user
+    /// did not ask for with Start or Retry (a queue's, an automatic attempt, an agent's). A server without ranges has nothing to resume from: its attempts start over as before.
     /// </summary>
     private bool MustKeepPartialData(ProbeResult probe) =>
         Record.Segments.Any(s => s.Written > 0)
         && (((_options.KeepPartialData || Record.Failures > 0) && Record.SupportsRanges) || (IsPage(probe.ContentType) && !IsPage(Record.ContentType)));
 
-    private static bool IsPage(string? contentType) => string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsPage(string? contentType) => string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase);
 
     private void DiscardPartialData()
     {
@@ -517,20 +529,22 @@ public sealed class DownloadJob : IDownloadJob
     /// <summary>Downloads the range; true when it stopped early to give its permit away.</summary>
     private async Task<bool> TransferAsync(SegmentState segment, ConnectionSlot slot, CancellationToken ct)
     {
-        if (!Record.SupportsRanges && _scheduler!.PositionOf(segment) > 0)
-        {
-            // Without range support a broken stream can only restart from the first byte.
-            _scheduler.Reset(segment);
-            Interlocked.Exchange(ref _downloaded, 0);
-            _file!.SetLength(0);
-        }
-
-        var offset = _scheduler!.PositionOf(segment);
+        // Without range support a broken stream can only restart from the first byte; what is on disk goes only once the
+        // server has answered with the file again.
+        var position = _scheduler!.PositionOf(segment);
+        var restart = !Record.SupportsRanges && position > 0;
+        var offset = restart ? 0 : position;
         var end = Record.SupportsRanges ? _scheduler.EndOf(segment) : -1;
         var sinceYieldCheck = 0L;
         slot.ConnectionBytes = 0;
         slot.CutMidBody = false;
         await using var body = await _transport.OpenAsync(Record, offset, end, ct);
+        if (restart)
+        {
+            _scheduler!.Reset(segment);
+            Interlocked.Exchange(ref _downloaded, 0);
+            _file!.SetLength(0);
+        }
 
         // O6: what is read waits in one buffer and is written in one call. The segment advances only after the write, so a saved
         // progress never claims a byte that is still in memory; every way out of this method writes what waits first.

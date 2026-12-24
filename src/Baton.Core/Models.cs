@@ -185,7 +185,7 @@ public sealed class EngineOptions
     public TimeSpan MaxRetryAfterWait { get; set; } = TimeSpan.FromSeconds(120);
 
     /// <summary>
-    /// The run was not asked for by hand (a queue started it, also by its schedule): data on disk is never thrown away for it.
+    /// The run was not asked for by the user with Start or Retry: data on disk is never thrown away for it.
     /// </summary>
     public bool KeepPartialData { get; set; }
 
@@ -437,4 +437,8 @@ public sealed class DownloadFailedException(string message, Exception? inner = n
 }
 
 /// <summary>The remote file no longer matches the partial data on disk.</summary>
-public sealed class ResourceChangedException(string message) : Exception(message);
+public sealed class ResourceChangedException(string message) : Exception(message)
+{
+    /// <summary>A web page answered where part of the file was asked.</summary>
+    public bool Page { get; init; }
+}

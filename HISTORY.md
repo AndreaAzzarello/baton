@@ -2,6 +2,10 @@
 
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-24
+- Review of the retry work, fixes (all with a failing test first): a stale range plan or a missing `.part` could save a corrupt file as completed (also in 1.5.0); partial data is now discarded only by the user's Start/Retry; a stop wins over a failure on its way out; the automatic attempts do not resend a form; long `Retry-After` waits count as attempts; a queue stays open while a manual retry runs; a page cannot replace the data of a server without ranges; a blocked redirect is not retried.
+- Left as they are, reported: a due manual retry can wait behind a full queue; a queue with "attempts on error" 1 retries less than one with 0.
+
 ## 2026-12-23
 - Downloads that stop with "!", step 1: a connection refused with 403, 404 or 410 while others work leaves instead of stopping the whole download; the refusal comes out when it is the last one. 503 and 429 already behaved so (a test keeps it).
 - Step 2: bytes on disk are no longer thrown away when a web page answers where the file was (an expired link was saved as the finished file), nor by an automatic attempt on a changed file. A manual retry starts over as before.

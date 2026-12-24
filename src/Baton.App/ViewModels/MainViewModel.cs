@@ -1170,7 +1170,10 @@ public sealed class MainViewModel : ObservableObject
         Refresh();
     }
 
-    /// <summary>Double click or Enter: open a finished file's folder, otherwise show the progress window.</summary>
+    /// <summary>
+    /// Double click or Enter: open a finished file's folder, otherwise show the progress window (a paused download also resumes,
+    /// without ever throwing data away; a failed one waits for Start or Retry).
+    /// </summary>
     private void DefaultAction()
     {
         var item = _selected[0];
@@ -1178,8 +1181,8 @@ public sealed class MainViewModel : ObservableObject
             _shell.Reveal(item.Snapshot.FinalPath, item.Directory);
         else
         {
-            if (!item.IsActive && item.Status != DownloadStatus.Queued)
-                _service.Start(item.Id);
+            if (item.Status == DownloadStatus.Paused && !_service.RestartLosesData(item.Id))
+                _service.Start(item.Id, discardChangedData: false);
             _dialogs.ShowProgress(item);
         }
     }

@@ -27,6 +27,8 @@ public sealed partial class DownloadService : IAsyncDisposable
         public Task Task { get; set; } = Task.CompletedTask;
         public long CountedBytes { get; set; }
         public long StartBytes { get; } = job.BytesDownloaded;
+        /// <summary>The automatic attempt of a manual download: its queue is not finished while it runs.</summary>
+        public bool Retry { get; init; }
     }
 
     /// <summary>
@@ -434,7 +436,7 @@ public sealed partial class DownloadService : IAsyncDisposable
     {
         lock (_lock)
             _skipProbeCheck.Add(id);
-        Start(id);
+        Start(id, discardChangedData: false);
     }
 
     /// <summary>
@@ -657,8 +659,11 @@ public sealed partial class DownloadService : IAsyncDisposable
         return (_fixedHttp is not null ? CreateHttpClient(cookies) : _network.CreateHttpClient(cookies), true);
     }
 
-    /// <summary>Starts (or resumes) a download right away, outside the queue limits and quotas.</summary>
-    public void Start(long id)
+    /// <summary>
+    /// Starts (or resumes) a download right away, outside the queue limits and quotas. Only the user's own Start or Retry
+    /// may throw away partial data that no longer matches the server; every other caller passes false.
+    /// </summary>
+    public void Start(long id, bool discardChangedData = true)
     {
         lock (_lock)
         {
@@ -666,9 +671,16 @@ public sealed partial class DownloadService : IAsyncDisposable
             {
                 record.Failures = 0;
                 record.RetryAtUtc = null;
-                StartLocked(record, fromQueue: false);
+                StartLocked(record, fromQueue: false, mayDiscard: discardChangedData);
             }
         }
+    }
+
+    /// <summary>Its server cannot resume and there is data on disk: starting it again writes the file from the first byte.</summary>
+    public bool RestartLosesData(long id)
+    {
+        lock (_lock)
+            return Find(id) is { Media: null, SupportsRanges: false } record && record.Segments.Any(s => s.Written > 0);
     }
 
     /// <summary>Puts a download back in its queue to be started in order.</summary>
@@ -694,16 +706,17 @@ public sealed partial class DownloadService : IAsyncDisposable
     {
         lock (_lock)
         {
-            // Manual downloads waiting for an automatic attempt are paused too, or they would start again by themselves.
-            foreach (var record in _items.Where(i => _manualRetries.Contains(i.Id) && i.Status == DownloadStatus.Queued))
+            // Downloads waiting for an attempt (manual or a queue's) are paused too, or they would start again by themselves.
+            foreach (var record in _items.Where(i => i.Status == DownloadStatus.Queued && i.RetryAtUtc is not null))
             {
                 record.Status = DownloadStatus.Paused;
                 record.RetryAtUtc = null;
                 _store.Update(record);
             }
             _manualRetries.Clear();
+            // Still under the lock: a job failing now cannot schedule an attempt before it is told to stop.
+            return StopAsync(_ => true, _ => DownloadStatus.Paused);
         }
-        return StopAsync(_ => true, _ => DownloadStatus.Paused);
     }
 
     /// <summary>Starts the main queue.</summary>
@@ -1021,7 +1034,7 @@ public sealed partial class DownloadService : IAsyncDisposable
                 PlainConfirmed = request.SendsPasswordInClear,
             }, remember);
         }
-        Start(request.DownloadId);
+        Start(request.DownloadId, discardChangedData: false);
     }
 
     /// <summary>Changes only the global speed limit, for example from the notification area menu.</summary>
@@ -1414,7 +1427,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             .OrderBy(i => i.RetryAtUtc)
             .FirstOrDefault();
         if (next is not null)
-            StartLocked(next, fromQueue: false);
+            StartLocked(next, fromQueue: false, retry: true);
     }
 
     /// <summary>
@@ -1519,7 +1532,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         foreach (var queue in _queues.Where(q => q.Running && q.StopsWhenDone && _runStarted.Contains(q.Id)).ToList())
         {
             // Checks still running count too: the end action (e.g. shut down) must not cut a scan short.
-            var busy = _active.Values.Any(a => a.FromQueue && a.Job.Record.QueueId == queue.Id)
+            var busy = _active.Values.Any(a => (a.FromQueue || a.Retry) && a.Job.Record.QueueId == queue.Id)
                        || _items.Any(i => i.QueueId == queue.Id && (i.Status == DownloadStatus.Queued || i.Check is { Pending: true }));
             if (busy)
                 continue;
@@ -1596,7 +1609,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         await Task.WhenAll(tasks);
     }
 
-    private void StartLocked(DownloadRecord record, bool fromQueue)
+    private void StartLocked(DownloadRecord record, bool fromQueue, bool mayDiscard = false, bool retry = false)
     {
         if (_active.ContainsKey(record.Id) || record.Status == DownloadStatus.Completed)
             return;
@@ -1621,7 +1634,7 @@ public sealed partial class DownloadService : IAsyncDisposable
             MaxRetryAfterWait = _engineTemplate.MaxRetryAfterWait,
             Budget = _budget,
             RetryRandom = _engineTemplate.RetryRandom,
-            KeepPartialData = fromQueue,
+            KeepPartialData = !mayDiscard,
             CheckpointInterval = _engineTemplate.CheckpointInterval,
             // A test engine saves at its own pace; the real one every 5 s, or sooner after 64 MB (never less than 2 s apart).
             ProgressSaveInterval = _customEngine ? _engineTemplate.ProgressSaveInterval : TimeSpan.FromSeconds(5),
@@ -1631,7 +1644,7 @@ public sealed partial class DownloadService : IAsyncDisposable
         IDownloadJob job = record.Media is not null
             ? new MediaJob(record.Clone(), _http, _limiter, options, OnCheckpoint, _network, () => Ffmpeg.Find(Settings.FfmpegPath))
             : new DownloadJob(record.Clone(), _http, record.Rule?.SpeedLimitKBps is > 0 and var kbps ? new RateLimiter { Parent = _limiter, BytesPerSecond = kbps * 1024 } : _limiter, options, OnCheckpoint, OnProbed, _network);
-        var active = new ActiveJob(job, fromQueue) { CountedBytes = job.BytesDownloaded };
+        var active = new ActiveJob(job, fromQueue) { CountedBytes = job.BytesDownloaded, Retry = retry };
         _active[record.Id] = active;
         active.Task = Task.Run(() => RunJobAsync(active));
     }
@@ -1704,6 +1717,9 @@ public sealed partial class DownloadService : IAsyncDisposable
             var now = _clock.UtcNow;
             CountBytes(active, now);
             _active.Remove(active.Job.Record.Id);
+            // Asked to stop while a failure was on its way out: the stop wins, and nothing is tried again.
+            if (active.Cts.IsCancellationRequested && final != DownloadStatus.Completed)
+                (final, error, retryLater, passing) = (active.StopStatus, null, null, false);
             if (Find(active.Job.Record.Id) is { } record)
             {
                 CopyProgress(active.Job.Record, record);
@@ -1727,10 +1743,9 @@ public sealed partial class DownloadService : IAsyncDisposable
                 }
                 if (retryLater is { } later)
                 {
-                    record.Failures++;
-                    record.RetryAtUtc = now + (later > RetryAfterHeader.Limit ? RetryAfterHeader.Limit : later);
-                    if (!active.FromQueue)
-                        _manualRetries.Add(record.Id);
+                    // The server named the time; it is one of the automatic attempts, with the same limits.
+                    record.Status = DownloadStatus.Failed;
+                    ScheduleRetryLocked(record, active, later > RetryAfterHeader.Limit ? RetryAfterHeader.Limit : later, now);
                 }
                 else if (final == DownloadStatus.Failed && active.FromQueue && queue is { RetryCount: > 0 })
                 {
@@ -1802,6 +1817,8 @@ public sealed partial class DownloadService : IAsyncDisposable
     {
         if (record.Media is null && !record.SupportsRanges && record.Segments.Any(s => s.Written > 0))
             return;
+        if (record.Context?.IsPost == true)
+            return; // a form is sent again only when the user asks
         var failures = active.Job.BytesDownloaded > active.StartBytes ? 1 : record.Failures + 1;
         if (failures > _engineTemplate.AutoRetryLimit)
             return;
