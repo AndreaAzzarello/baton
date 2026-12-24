@@ -8,8 +8,9 @@ quelle dei commit.
 
 - **Corretto: due casi potevano salvare un file corrotto come «Completato»** (c'erano anche nella 1.5.0). Un file che cambiava
   sul server prima che Baton ne avesse scritto un byte veniva scaricato con la divisione in parti vecchia; un file `.part`
-  cancellato o accorciato da altri programmi veniva riempito di zeri. Se un download fallito e poi ripreso ti dà un file che
-  non si apre, scaricalo di nuovo.
+  cancellato o accorciato da altri programmi veniva riempito di zeri. Se un download messo in pausa,
+  interrotto o fallito e poi ripreso con una versione precedente ti sembra danneggiato, riscaricalo: il file può aprirsi lo
+  stesso. Se il sito pubblica un hash, confrontalo.
 - Il parziale lo scartano solo **Avvia** e **Riprova** chiesti da te nell'app: non le code, i tentativi automatici, un nuovo
   indirizzo, l'API, l'MCP o `batonctl`. Il doppio clic su una riga in errore apre solo la finestra di avanzamento. Fa eccezione un server
   senza ripresa: lì una coda riparte per forza dal primo byte, mentre API, MCP e

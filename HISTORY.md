@@ -3,6 +3,7 @@
 A short diary of the work on Baton, newest first. For what changed for users see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-24
+- 1.5.1 published; update from 1.5.0 tried on isolated full and lite copies; Scoop updated; changelog advice about damaged files widened as in the release notes.
 - 1.5.1 tried on the installed app (server answering 503: the downloads resumed by themselves and completed); release date in the changelog.
 - Version 1.5.1 (app, CLI, extension); 1.5.0 dated in the changelog; roadmap and READMEs brought up to date; two broken paths fixed in SIGNING; `check-now-trial.ps1` names the trial process to `ui.ps1`.
 - Two tests made independent of timing, causes checked first: one assumed a run with 4 connections would fail when an extra connection that fails is only dropped; one cleared completed downloads before their run had ended. No engine change.
