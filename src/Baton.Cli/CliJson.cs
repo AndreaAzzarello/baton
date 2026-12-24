@@ -28,6 +28,9 @@ internal sealed record ListOutput(bool Ok, List<DownloadInfo> Downloads);
 internal sealed record DownloadOutput(bool Ok, DownloadInfo? Download, long? Id)
 {
     public int? Count { get; init; }
+
+    /// <summary>Downloads "resume all" left alone because their server cannot resume; null when none.</summary>
+    public int? Skipped { get; init; }
 }
 
 [JsonSerializable(typeof(ErrorOutput))]

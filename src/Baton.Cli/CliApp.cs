@@ -385,9 +385,15 @@ internal sealed class CliApp(TextWriter output, TextWriter error, TextReader inp
         if (reply is null || !reply.Ok)
             return Failed(parsed, code, Why(reply));
         if (parsed.Json)
-            Json(new DownloadOutput(true, Safe(reply.Download), reply.Id) { Count = reply.Count });
+            Json(new DownloadOutput(true, Safe(reply.Download), reply.Id) { Count = reply.Count, Skipped = reply.Skipped });
         else
-            output.WriteLine(reply.Count is { } count ? T($"{count} download(s)", $"{count} download") : T("done", "fatto"));
+        {
+            var skipped = reply.Skipped is { } n
+                ? T($"; {n} skipped: their server cannot resume, so they would start from zero and lose what is downloaded (start them from Baton's window)",
+                    $"; {n} saltati: il server non sa riprendere, quindi ripartirebbero da zero perdendo il già scaricato (avviali dalla finestra di Baton)")
+                : "";
+            output.WriteLine(reply.Count is { } count ? T($"{count} download(s)", $"{count} download") + skipped : T("done", "fatto"));
+        }
         return ExitCodes.Ok;
     }
 
@@ -561,6 +567,8 @@ internal sealed class CliApp(TextWriter output, TextWriter error, TextReader inp
             return _unreachable ?? new Msg("Baton could not be reached.", "Impossibile raggiungere Baton.");
         if (_synthetic is { } made && text == made.En)
             return made;
+        if (text == Refusals.NoResume)
+            return new Msg(text, "Non ripreso: il server non sa riprendere, quindi ripartirebbe da zero perdendo il già scaricato. Se vuoi farlo, avvialo dalla finestra di Baton.");
         var clean = AgentText.Clean(text, AgentText.MaxMessage);
         // A refusal with a code the CLI knows is worded in the language of Windows; what the app said stays for --json and an English terminal.
         // The codes that carry a detail of their own (why a probe failed, what was not valid) keep it next to the Italian words.

@@ -136,18 +136,18 @@ public sealed class ControlHandler(DownloadService service, Func<AutomationLevel
                     // In order, through the queues: hundreds of downloads do not all start at once.
                     var wanted = service.GetSnapshots()
                         .Where(s => message.Type == Messages.Retry ? s.Status == DownloadStatus.Failed : s.Status is DownloadStatus.Paused or DownloadStatus.Failed)
-                        .Where(s => !service.RestartLosesData(s.Id))
                         .ToList();
+                    var skipped = wanted.RemoveAll(s => service.RestartLosesData(s.Id));
                     foreach (var s in wanted)
                         service.Enqueue(s.Id);
-                    return Ok(count: wanted.Count);
+                    return Ok(count: wanted.Count) with { Skipped = skipped > 0 ? skipped : null };
                 }
                 if (!Find(message, out found, out error))
                     return error;
                 if (found.Status == DownloadStatus.Completed || (message.Type == Messages.Retry && found.Status != DownloadStatus.Failed))
                     return Fail(ReplyCode.CannotRestart, "This download cannot be started again.");
                 if (service.RestartLosesData(found.Id))
-                    return Fail(ReplyCode.CannotRestart, "Its server cannot resume, so starting it again would throw away the downloaded data. Start it from Baton.");
+                    return Fail(ReplyCode.CannotRestart, Refusals.NoResume);
                 service.Start(found.Id, discardChangedData: false);
                 return Ok(download: Info(service.GetSnapshot(found.Id)!));
             case Messages.Remove:

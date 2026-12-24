@@ -250,6 +250,29 @@ public sealed class CliTests : IAsyncLifetime
         Assert.Contains("3 download(s)", run.Out.ToString());
     }
 
+    [Theory]
+    [InlineData(false, "3 download(s); 2 skipped")]
+    [InlineData(true, "3 download; 2 saltati")]
+    public async Task ResumeAll_SaysHowManyItSkippedAndWhy(bool italian, string expected)
+    {
+        var run = new Run();
+        Assert.Equal(0, await run.ExecuteAsync(["resume", "all"], _ => new ChannelReply(true, Count: 3, Skipped: 2), italian: italian));
+        Assert.Contains(expected, run.Out.ToString());
+        Assert.Contains(italian ? "non sa riprendere" : "cannot resume", run.Out.ToString());
+
+        var json = new Run();
+        await json.ExecuteAsync(["resume", "all", "--json"], _ => new ChannelReply(true, Count: 3, Skipped: 2), italian: italian);
+        Assert.Contains("\"skipped\":2", json.Out.ToString());
+    }
+
+    [Fact]
+    public async Task ARefusedResume_IsExplainedInItalianToo()
+    {
+        var run = new Run();
+        await run.ExecuteAsync(["retry", "4"], _ => new ChannelReply(false, Error: Refusals.NoResume, Protocol: 5, Code: ReplyCode.CannotRestart), italian: true);
+        Assert.Contains("non sa riprendere", run.Err.ToString());
+    }
+
     [Fact]
     public async Task Json_IsOneObjectWithTheSameFieldsEveryTime()
     {

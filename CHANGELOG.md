@@ -12,7 +12,8 @@ quelle dei commit.
   non si apre, scaricalo di nuovo.
 - Il parziale lo scartano solo **Avvia** e **Riprova** chiesti da te nell'app: non le code, i tentativi automatici, un nuovo
   indirizzo, l'API, l'MCP o `batonctl`. Il doppio clic su una riga in errore apre solo la finestra di avanzamento. Fa eccezione un server
-  senza ripresa: lì una coda riparte per forza dal primo byte.
+  senza ripresa: lì una coda riparte per forza dal primo byte, mentre API, MCP e
+  `batonctl` rifiutano la ripresa (`resume all` dice quanti ne ha saltati).
 - Una pausa non viene più annullata da un tentativo automatico, e «Pausa tutto» ferma anche i tentativi in attesa.
 - La nuova ripresa automatica non reinvia i moduli (POST); anche le attese chieste dal server contano nei 10 tentativi; una coda non
   risulta finita mentre riprende un download; senza ripresa sul server, una pagina web non sostituisce i dati già scaricati.

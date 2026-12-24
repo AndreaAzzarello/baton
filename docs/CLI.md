@@ -23,7 +23,7 @@ for it to answer; `batonctl version` never starts it.
 | `status <id>` | Shows one download. |
 | `probe <url>` | Asks the running Baton what an address is (file name, type, size, whether it can resume) without adding a download. With `--json`: `{"ok":true,"probe":{"name","contentType","size","resumable"}}`. Against a Baton older than 1.4.2 it exits with 1 and, with `--json`, prints `{"ok":false,"error":"…","code":"appTooOld"}`. |
 | `pause <id\|all>` | Pauses a download, or all. |
-| `resume <id\|all>` | Starts a download again, or all paused and failed ones (through the queues, in order). |
+| `resume <id\|all>` | Starts a download again, or all paused and failed ones (through the queues, in order). A download whose server cannot resume and that already has data is refused (it would start from zero); `all` leaves it alone and says how many (`skipped`). |
 | `retry <id\|all>` | Tries a failed download again, or all failed ones. |
 | `queues` | Lists the names of the queues (the names `--queue` takes). |
 | `queues start\|stop [name]` | Starts or stops a queue (the main queue without a name). |
@@ -92,14 +92,14 @@ the names. The fields each command prints:
 | --- | --- |
 | `add` | `ok`, `results` |
 | `list` | `ok`, `downloads` |
-| `status <id>` | `ok`, `download`, `id`, `count` |
+| `status <id>` | `ok`, `download`, `id`, `count`, `skipped` |
 | `probe <url>` | `ok`, `probe` |
-| `pause\|resume\|retry <id>` | `ok`, `download`, `id`, `count` |
-| `pause\|resume\|retry all` | `ok`, `download`, `id`, `count` |
-| `open <id>` | `ok`, `download`, `id`, `count` |
-| `remove <id>` | `ok`, `download`, `id`, `count` |
-| `remove --all-completed` | `ok`, `download`, `id`, `count` |
-| `queues start\|stop` | `ok`, `download`, `id`, `count` |
+| `pause\|resume\|retry <id>` | `ok`, `download`, `id`, `count`, `skipped` |
+| `pause\|resume\|retry all` | `ok`, `download`, `id`, `count`, `skipped` |
+| `open <id>` | `ok`, `download`, `id`, `count`, `skipped` |
+| `remove <id>` | `ok`, `download`, `id`, `count`, `skipped` |
+| `remove --all-completed` | `ok`, `download`, `id`, `count`, `skipped` |
+| `queues start\|stop` | `ok`, `download`, `id`, `count`, `skipped` |
 | `queues` | `ok`, `queues`, `categories` |
 | `categories` | `ok`, `queues`, `categories` |
 | `version` | `cli`, `app`, `running` |
@@ -122,12 +122,13 @@ Details:
   "addedUtc":"…","completedUtc":null}]}
 
 // status <id>, open <id>: "download" is the download above, "id" its number
-{"ok":true,"download":{…},"id":12,"count":null}
+{"ok":true,"download":{…},"id":12,"count":null,"skipped":null}
 // pause|resume|retry <id> and remove <id>: "download" is null; "count" is set (the number of downloads touched) only for "all"
-{"ok":true,"download":null,"id":12,"count":null}
-{"ok":true,"download":null,"id":null,"count":3}
+{"ok":true,"download":null,"id":12,"count":null,"skipped":null}
+// "skipped" (from 1.5.1) is set only when "resume all" leaves downloads alone, see below
+{"ok":true,"download":null,"id":null,"count":3,"skipped":null}
 // queues start|stop
-{"ok":true,"download":null,"id":null,"count":null}
+{"ok":true,"download":null,"id":null,"count":null,"skipped":null}
 
 // queues / categories: one list is filled, the other is null; the names are the ones --queue and --category take
 {"ok":true,"queues":["Main","Night"],"categories":null}

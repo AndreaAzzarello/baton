@@ -156,7 +156,15 @@ public sealed record ChannelReply(
     string? Level = null,
     long? NextCursor = null,
     ReplyCode? Code = null,
-    List<string>? Categories = null);
+    List<string>? Categories = null,
+    int? Skipped = null);
+
+/// <summary>Refusals whose words the command line also has in Italian.</summary>
+public static class Refusals
+{
+    /// <summary>Resume or retry of a download whose server has no ranges, with data on disk. "Resume all" counts them in <see cref="ChannelReply.Skipped"/>.</summary>
+    public const string NoResume = "Not resumed: this server cannot resume, so it would start from zero and throw away what is already downloaded. To do that, start it from Baton's window.";
+}
 
 public static class Messages
 {

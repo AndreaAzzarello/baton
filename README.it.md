@@ -242,7 +242,7 @@ segmentazione dinamica, ripresa, ripiego su una connessione, quote e code funzio
   Alla ripresa, `If-Range` con ETag/Last-Modified garantisce che il file sul server non sia cambiato; se è cambiato, solo **Avvia** e **Riprova** chiesti nell'app fanno ripartire da zero.
   Il parziale resta dov'è per tutto il resto (code anche pianificate, tentativi automatici, nuovo indirizzo, API, MCP,
   `batonctl`) e quando al posto del file risponde una pagina web. Fa eccezione un server senza ripresa: lì una coda riparte per
-  forza dal primo byte. Il doppio clic su una riga in errore apre solo la finestra di
+  forza dal primo byte, mentre API, MCP e `batonctl` rifiutano la ripresa (`resume all` dice quanti ne ha saltati). Il doppio clic su una riga in errore apre solo la finestra di
   avanzamento.
 - **Ripresa automatica**: dopo un errore di passaggio (rete, timeout, 408, 429, 5xx) il download torna in attesa e riprova dopo
   30 s, 1, 2, 4, 8 minuti e poi ogni 10 (±20 %), fino a 10 tentativi senza nuovi dati; un `Retry-After` più lungo vince. Quelli

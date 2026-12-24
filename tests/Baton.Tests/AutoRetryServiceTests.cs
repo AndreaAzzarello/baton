@@ -463,6 +463,27 @@ public sealed class AutoRetryServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnAgent_IsToldWhyADownloadWithoutRanges_IsNotResumed()
+    {
+        var options = Options();
+        options.AutoRetryLimit = 0;
+        var file = new ServedFile { Content = TestFileServer.RandomBytes(1024 * 1024, 61), SupportsRanges = false, FailRequests = 1, FailAfterBytes = 160 * 1024 };
+        await using var service = NewService(options);
+        long id = 0;
+        file.BeforeCut = (from, sent) => WaitUntil(() => service.GetSnapshot(Volatile.Read(ref id)) is { } s && s.Downloaded >= sent - 16 * 1024);
+        Volatile.Write(ref id, service.Add(_server.Add("norange.bin", file), startNow: true));
+        await WaitUntil(() => service.GetSnapshot(id)!.Status == DownloadStatus.Failed);
+        var control = new ControlHandler(service, () => AutomationLevel.Off, () => AutomationLevel.Off, _ => { }, "1");
+
+        var one = await control.HandleAsync(new ChannelMessage(Messages.Retry, Origin: Origins.Cli, Id: id));
+        var all = await control.HandleAsync(new ChannelMessage(Messages.Resume, Origin: Origins.Cli, All: true));
+
+        Assert.Equal((false, Refusals.NoResume), (one.Ok, one.Error));
+        Assert.Equal((0, (int?)1), (all.Count, all.Skipped));
+        Assert.Equal(DownloadStatus.Failed, service.GetSnapshot(id)!.Status);
+    }
+
+    [Fact]
     public async Task PauseAll_EndsTheRetries()
     {
         await using var service = NewService();
